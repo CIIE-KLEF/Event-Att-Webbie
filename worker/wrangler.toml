@@ -1,0 +1,33 @@
+name = "ciie-portal-api"
+main = "src/index.ts"
+compatibility_date = "2024-05-24"
+compatibility_flags = ["nodejs_compat"]
+
+# R2 Bucket Binding
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "ciie-private-documents"
+
+# Rate Limiting (KV Namespace for rate limit counters)
+kv_namespaces = [
+  { binding = "RATE_LIMITS", id = "<YOUR_RATE_LIMITS_KV_ID>" }
+]
+
+[vars]
+ENVIRONMENT = "development"
+FEATURE_EMAIL_NOTIFICATIONS = "false"
+FEATURE_MALWARE_SCANNER = "false"
+FEATURE_SINGLE_REJECTION_REJECTS = "true"
+ALLOWED_SELF_SIGNUP_DOMAIN = "student.ciie.edu.in"
+FEATURE_STUDENT_SELF_SIGNUP = "false"
+CORS_ALLOWED_ORIGINS = "http://localhost:5173"
+
+[secrets]
+# Define these via: wrangler secret put <NAME>
+# SUPABASE_URL
+# SUPABASE_SERVICE_ROLE_KEY
+# TURNSTILE_SECRET_KEY
+# RESEND_API_KEY
+
+[observability]
+enabled = true

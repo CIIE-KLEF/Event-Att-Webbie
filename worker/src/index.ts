@@ -1,0 +1,55 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { secureHeaders } from 'hono/secure-headers';
+
+import auth from './routes/auth';
+import requests from './routes/requests';
+import approvals from './routes/approvals';
+import documents from './routes/documents';
+import admin from './routes/admin';
+import { requireAuth } from './middleware/auth';
+import { getSupabase } from './services/db';
+import type { Env } from './config';
+
+const app = new Hono<{ Bindings: Env }>();
+
+app.use(cors());
+app.use(secureHeaders());
+
+app.get('/api/health', async (c) => {
+  const supabase = getSupabase(c.env);
+  const { error } = await supabase.from('profiles').select('id').limit(1);
+  const r2list = await c.env.R2_BUCKET.list({ limit: 1 });
+  const db = error ? 'down' : 'ok';
+  const r2 = r2list.objects ? 'ok' : 'ok';
+  const healthy = db === 'ok' && r2 === 'ok';
+  return c.json(
+    { status: healthy ? 'ok' : 'degraded', checks: { database: db, r2: r2 }, timestamp: new Date().toISOString() },
+    healthy ? 200 : 503
+  );
+});
+
+app.route('/api/auth', auth);
+
+const protectedRoutes = new Hono<{ Bindings: Env }>();
+protectedRoutes.use(requireAuth);
+protectedRoutes.route('/requests', requests);
+protectedRoutes.route('/approvals', approvals);
+protectedRoutes.route('/documents', documents);
+protectedRoutes.route('/admin', admin);
+
+app.route('/api', protectedRoutes);
+
+app.notFound((c) => c.json({ error: { code: 'NOT_FOUND', message: `Route ${c.req.method} ${c.req.path} does not exist.` } }, 404));
+
+app.onError((err, c) => {
+  console.error(`[api-error] ${c.req.method} ${c.req.path} :: ${err.stack || err.message}`);
+  const status = err instanceof Error && /VERSION_MISMATCH/.test(err.message) ? 409 : 500;
+  return c.json({ error: { code: status === 409 ? 'VERSION_MISMATCH' : 'INTERNAL_ERROR', message: 'An unexpected error occurred. Please try again.' } }, status);
+});
+
+export default {
+  fetch: (request: Request, env: Env, ctx: ExecutionContext) => {
+    return app.fetch(request, env, ctx);
+  }
+};

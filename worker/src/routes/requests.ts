@@ -1,0 +1,425 @@
+import { Hono } from 'hono';
+import { zValidator } from '@hono/zod-validator';
+import {
+  CreateEventRequestSchema,
+  CreateMedicalRequestSchema,
+  PaginationQuerySchema
+} from '@cii/shared';
+import { getSupabase } from '../services/db';
+import { logAudit } from '../services/audit';
+import { rateLimit } from '../middleware/rateLimit';
+import { requireAuth, requireRole } from '../middleware/auth';
+import { errorResponse, requestId, mapSupabaseError } from '../utils/response';
+import type { Env } from '../config';
+
+const requests = new Hono<{ Bindings: Env }>();
+
+// Helper for checking and recording idempotency keys (24-hour validity)
+async function checkIdempotency(
+  env: Env,
+  key: string,
+  actorId: string
+): Promise<{ exists: boolean; responseBody?: unknown; statusCode?: number }> {
+  const supabase = getSupabase(env);
+  const { data } = await supabase
+    .from('idempotency_keys')
+    .select('response_body, status_code')
+    .eq('key', key)
+    .single();
+
+  if (data) {
+    return { exists: true, responseBody: data.response_body, statusCode: data.status_code };
+  }
+  return { exists: false };
+}
+
+async function recordIdempotency(
+  env: Env,
+  key: string,
+  actorId: string,
+  responseBody: unknown,
+  statusCode: number
+): Promise<void> {
+  const supabase = getSupabase(env);
+  await supabase.from('idempotency_keys').insert({
+    key,
+    actor_id: actorId,
+    response_body: responseBody,
+    status_code: statusCode
+  });
+}
+
+// 1. Dashboard Stats
+requests.get('/stats', requireAuth, async (c) => {
+  const user = c.get('authUser');
+  const profile = c.get('profile');
+  const supabase = getSupabase(c.env);
+
+  let eventQuery = supabase.from('event_requests').select('id, status', { count: 'exact' }).is('deleted_at', null);
+  let medicalQuery = supabase.from('medical_requests').select('id, status', { count: 'exact' }).is('deleted_at', null);
+
+  if (profile.role === 'student') {
+    eventQuery = eventQuery.eq('student_id', user.id);
+    medicalQuery = medicalQuery.eq('student_id', user.id);
+  }
+
+  const [eventRes, medicalRes] = await Promise.all([eventQuery, medicalQuery]);
+
+  const allRequests = [
+    ...(eventRes.data || []).map((r) => ({ ...r, type: 'event' })),
+    ...(medicalRes.data || []).map((r) => ({ ...r, type: 'medical' }))
+  ];
+
+  const pendingCount = allRequests.filter((r) => r.status === 'Pending' || r.status === 'Partially Approved').length;
+  const approvedCount = allRequests.filter((r) => r.status === 'Approved' || r.status === 'Proof Pending').length;
+  const rejectedCount = allRequests.filter((r) => r.status === 'Rejected').length;
+  const completedCount = allRequests.filter((r) => r.status === 'Completed').length;
+
+  // Recent activity
+  let recentEvents = supabase
+    .from('event_requests')
+    .select('id, event_name, status, updated_at')
+    .is('deleted_at', null)
+    .order('updated_at', { ascending: false })
+    .limit(5);
+
+  let recentMedicals = supabase
+    .from('medical_requests')
+    .select('id, reason, status, updated_at')
+    .is('deleted_at', null)
+    .order('updated_at', { ascending: false })
+    .limit(5);
+
+  if (profile.role === 'student') {
+    recentEvents = recentEvents.eq('student_id', user.id);
+    recentMedicals = recentMedicals.eq('student_id', user.id);
+  }
+
+  const [eventsRecent, medicalsRecent] = await Promise.all([recentEvents, recentMedicals]);
+
+  const recentActivity = [
+    ...(eventsRecent.data || []).map((r) => ({
+      id: r.id,
+      type: 'event' as const,
+      title: r.event_name,
+      status: r.status,
+      updatedAt: r.updated_at
+    })),
+    ...(medicalsRecent.data || []).map((r) => ({
+      id: r.id,
+      type: 'medical' as const,
+      title: r.reason.length > 30 ? r.reason.slice(0, 30) + '...' : r.reason,
+      status: r.status,
+      updatedAt: r.updated_at
+    }))
+  ]
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+    .slice(0, 5);
+
+  return c.json({
+    pendingCount,
+    approvedCount,
+    rejectedCount,
+    completedCount,
+    recentActivity
+  });
+});
+
+// 2. List Requests (Cursor-based Pagination, 50 per page, status filter, search)
+requests.get('/', requireAuth, zValidator('query', PaginationQuerySchema), async (c) => {
+  const user = c.get('authUser');
+  const profile = c.get('profile');
+  const { limit, cursor, status, search } = c.req.valid('query');
+  const supabase = getSupabase(c.env);
+
+  // Event requests query
+  let eQuery = supabase
+    .from('event_requests')
+    .select('*, profiles!student_id(name, dept)')
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  // Medical requests query
+  let mQuery = supabase
+    .from('medical_requests')
+    .select('*, profiles!student_id(name, dept)')
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (profile.role === 'student') {
+    eQuery = eQuery.eq('student_id', user.id);
+    mQuery = mQuery.eq('student_id', user.id);
+  } else if (profile.role === 'faculty') {
+    // If faculty is not an authorized medical approver, exclude medical requests
+    const designation = profile.faculty_designation;
+    const canViewMedical = designation && ['student_counsellor', 'raju', 'suresh'].includes(designation);
+    if (!canViewMedical) {
+      mQuery = mQuery.eq('id', '00000000-0000-0000-0000-000000000000'); // Return empty for medical
+    }
+  }
+
+  if (status) {
+    eQuery = eQuery.eq('status', status);
+    mQuery = mQuery.eq('status', status);
+  }
+
+  if (search) {
+    eQuery = eQuery.ilike('event_name', `%${search}%`);
+    mQuery = mQuery.ilike('reason', `%${search}%`);
+  }
+
+  if (cursor) {
+    eQuery = eQuery.lt('created_at', cursor);
+    mQuery = mQuery.lt('created_at', cursor);
+  }
+
+  const [eRes, mRes] = await Promise.all([eQuery, mQuery]);
+
+  const items = [
+    ...(eRes.data || []).map((r) => ({
+      ...r,
+      request_type: 'event',
+      student_name: r.profiles?.name,
+      student_dept: r.profiles?.dept
+    })),
+    ...(mRes.data || []).map((r) => ({
+      ...r,
+      request_type: 'medical',
+      student_name: r.profiles?.name,
+      student_dept: r.profiles?.dept
+    }))
+  ]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, limit);
+
+  const nextCursor = items.length === limit ? items[items.length - 1].created_at : null;
+
+  return c.json({
+    data: items,
+    nextCursor,
+    hasMore: !!nextCursor
+  });
+});
+
+// 3. Create Event Request (Student only, with Idempotency Key)
+requests.post(
+  '/event',
+  requireAuth,
+  requireRole('student'),
+  rateLimit({ max: 15, windowSeconds: 60 }),
+  zValidator('json', CreateEventRequestSchema),
+  async (c) => {
+    const user = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+
+    // Idempotency check
+    const idemp = await checkIdempotency(c.env, body.idempotencyKey, user.id);
+    if (idemp.exists) {
+      return c.json(idemp.responseBody, idemp.statusCode as 200);
+    }
+
+    const { data, error } = await supabase
+      .from('event_requests')
+      .insert({
+        student_id: user.id,
+        event_name: body.eventName,
+        start_date: body.startDate,
+        end_date: body.endDate,
+        venue: body.venue,
+        purpose: body.purpose,
+        details: body.details,
+        status: 'Pending',
+        version: 1
+      })
+      .select()
+      .single();
+
+    if (error) {
+      const err = mapSupabaseError(error);
+      return errorResponse(c, err.status, err.code, err.message);
+    }
+
+    await logAudit(
+      c.env,
+      user.id,
+      'CREATE_EVENT_REQUEST',
+      'event_requests',
+      data.id,
+      null,
+      data,
+      c.req.header('CF-Connecting-IP') || ''
+    );
+
+    const response = { success: true, request: data };
+    await recordIdempotency(c.env, body.idempotencyKey, user.id, response, 201);
+
+    return c.json(response, 201);
+  }
+);
+
+// 4. Create Medical Leave Request (Student only, with Idempotency Key)
+requests.post(
+  '/medical',
+  requireAuth,
+  requireRole('student'),
+  rateLimit({ max: 15, windowSeconds: 60 }),
+  zValidator('json', CreateMedicalRequestSchema),
+  async (c) => {
+    const user = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+
+    // Idempotency check
+    const idemp = await checkIdempotency(c.env, body.idempotencyKey, user.id);
+    if (idemp.exists) {
+      return c.json(idemp.responseBody, idemp.statusCode as 200);
+    }
+
+    const { data, error } = await supabase
+      .from('medical_requests')
+      .insert({
+        student_id: user.id,
+        leave_start: body.leaveStart,
+        leave_end: body.leaveEnd,
+        reason: body.reason,
+        status: 'Pending',
+        version: 1
+      })
+      .select()
+      .single();
+
+    if (error) {
+      const err = mapSupabaseError(error);
+      return errorResponse(c, err.status, err.code, err.message);
+    }
+
+    await logAudit(
+      c.env,
+      user.id,
+      'CREATE_MEDICAL_REQUEST',
+      'medical_requests',
+      data.id,
+      null,
+      data,
+      c.req.header('CF-Connecting-IP') || ''
+    );
+
+    const response = { success: true, request: data };
+    await recordIdempotency(c.env, body.idempotencyKey, user.id, response, 201);
+
+    return c.json(response, 201);
+  }
+);
+
+// 5. Get Request Detail by ID and Type (with Approvals Timeline and Documents)
+requests.get('/:type/:id', requireAuth, async (c) => {
+  const user = c.get('authUser');
+  const profile = c.get('profile');
+  const type = c.req.param('type');
+  const id = c.req.param('id');
+  const supabase = getSupabase(c.env);
+
+  if (type !== 'event' && type !== 'medical') {
+    return errorResponse(c, 400, 'INVALID_TYPE', 'Type must be "event" or "medical"');
+  }
+
+  const table = type === 'event' ? 'event_requests' : 'medical_requests';
+  const { data: requestRecord, error: reqErr } = await supabase
+    .from(table)
+    .select('*, profiles!student_id(name, dept)')
+    .eq('id', id)
+    .is('deleted_at', null)
+    .single();
+
+  if (reqErr || !requestRecord) {
+    return errorResponse(c, 404, 'NOT_FOUND', 'Request not found.');
+  }
+
+  // Authorization check
+  if (profile.role === 'student' && requestRecord.student_id !== user.id) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You can only view your own requests.');
+  }
+
+  if (profile.role === 'faculty' && type === 'medical') {
+    const designation = profile.faculty_designation;
+    if (!designation || !['student_counsellor', 'raju', 'suresh'].includes(designation)) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You are not an authorized reviewer for medical leaves.');
+    }
+  }
+
+  // Fetch approvals timeline
+  const { data: approvalsData } = await supabase
+    .from('approvals')
+    .select('*, profiles!approver_id(name)')
+    .eq('request_type', type)
+    .eq('request_id', id)
+    .order('decided_at', { ascending: true });
+
+  const approvals = (approvalsData || []).map((a) => ({
+    ...a,
+    approver_name: a.profiles?.name
+  }));
+
+  // Fetch documents
+  const { data: docsData } = await supabase
+    .from('documents')
+    .select('*')
+    .eq('request_type', type)
+    .eq('request_id', id)
+    .is('deleted_at', null);
+
+  return c.json({
+    request: {
+      ...requestRecord,
+      request_type: type,
+      student_name: requestRecord.profiles?.name,
+      student_dept: requestRecord.profiles?.dept,
+      approvals,
+      documents: docsData || []
+    }
+  });
+});
+
+// 6. Soft-delete Request (Student only, while still Pending)
+requests.delete('/:type/:id', requireAuth, requireRole('student'), async (c) => {
+  const user = c.get('authUser');
+  const type = c.req.param('type');
+  const id = c.req.param('id');
+  const supabase = getSupabase(c.env);
+
+  if (type !== 'event' && type !== 'medical') {
+    return errorResponse(c, 400, 'INVALID_TYPE', 'Type must be "event" or "medical"');
+  }
+
+  const table = type === 'event' ? 'event_requests' : 'medical_requests';
+  const { data: existing } = await supabase.from(table).select('student_id, status').eq('id', id).single();
+
+  if (!existing || existing.student_id !== user.id) {
+    return errorResponse(c, 404, 'NOT_FOUND', 'Request not found.');
+  }
+
+  if (existing.status !== 'Pending') {
+    return errorResponse(c, 400, 'CANNOT_DELETE', 'Only requests with status "Pending" can be withdrawn.');
+  }
+
+  // Soft-delete only
+  await supabase.from(table).update({ deleted_at: new Date().toISOString() }).eq('id', id);
+
+  await logAudit(
+    c.env,
+    user.id,
+    'WITHDRAW_REQUEST',
+    table,
+    id,
+    existing,
+    { deleted_at: new Date().toISOString() },
+    c.req.header('CF-Connecting-IP') || ''
+  );
+
+  return c.json({ message: 'Request withdrawn successfully.' });
+});
+
+export default requests;

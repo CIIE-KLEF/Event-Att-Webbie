@@ -1,0 +1,208 @@
+import { describe, it, expect } from 'vitest';
+import {
+  CreateEventRequestSchema,
+  CreateMedicalRequestSchema,
+  DecisionSchema,
+  LoginSchema,
+  MarkCompletedSchema,
+  CreateFacultySchema,
+  PaginationQuerySchema
+} from '../shared/src/schemas';
+
+describe('CreateEventRequestSchema', () => {
+  it('accepts valid payload', () => {
+    const result = CreateEventRequestSchema.safeParse({
+      eventName: 'AI Hackathon 2026',
+      startDate: '2026-04-10',
+      endDate: '2026-04-12',
+      venue: 'IIT Hyderabad',
+      purpose: 'Competitive programming event',
+      details: 'Full-day hackathon with mentorship',
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects end date before start date', () => {
+    const result = CreateEventRequestSchema.safeParse({
+      eventName: 'AI Hackathon 2026',
+      startDate: '2026-04-15',
+      endDate: '2026-04-10',
+      venue: 'IIT Hyderabad',
+      purpose: 'Competitive programming event',
+      details: 'Full-day hackathon with mentorship',
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.some((i) => i.path.includes('endDate'))).toBe(true);
+    }
+  });
+
+  it('rejects invalid date format', () => {
+    const result = CreateEventRequestSchema.safeParse({
+      eventName: 'AI Hackathon 2026',
+      startDate: '10/04/2026',
+      endDate: '12/04/2026',
+      venue: 'IIT Hyderabad',
+      purpose: 'Competitive programming event',
+      details: 'Full-day hackathon with mentorship',
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects non-UUID idempotency key', () => {
+    const result = CreateEventRequestSchema.safeParse({
+      eventName: 'AI Hackathon 2026',
+      startDate: '2026-04-10',
+      endDate: '2026-04-12',
+      venue: 'IIT Hyderabad',
+      purpose: 'Competitive programming event',
+      details: 'Full-day hackathon',
+      idempotencyKey: 'not-a-uuid'
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects empty venue', () => {
+    const result = CreateEventRequestSchema.safeParse({
+      eventName: 'AI Hackathon 2026',
+      startDate: '2026-04-10',
+      endDate: '2026-04-12',
+      venue: '',
+      purpose: 'Competitive programming event',
+      details: 'Full-day hackathon',
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('CreateMedicalRequestSchema', () => {
+  it('accepts valid payload', () => {
+    const result = CreateMedicalRequestSchema.safeParse({
+      leaveStart: '2026-03-15',
+      leaveEnd: '2026-03-18',
+      reason: 'Acute viral fever requiring rest',
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects end before start', () => {
+    const result = CreateMedicalRequestSchema.safeParse({
+      leaveStart: '2026-03-20',
+      leaveEnd: '2026-03-10',
+      reason: 'Acute viral fever requiring rest',
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('DecisionSchema', () => {
+  it('rejects a rejection without comment', () => {
+    const result = DecisionSchema.safeParse({
+      requestType: 'event',
+      requestId: '123e4567-e89b-12d3-a456-426614174000',
+      decision: 'rejected',
+      comment: '',
+      expectedVersion: 1,
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174001'
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('accepts a rejection with adequate comment', () => {
+    const result = DecisionSchema.safeParse({
+      requestType: 'event',
+      requestId: '123e4567-e89b-12d3-a456-426614174000',
+      decision: 'rejected',
+      comment: 'Event conflicts with final exams',
+      expectedVersion: 1,
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174001'
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts approval without comment', () => {
+    const result = DecisionSchema.safeParse({
+      requestType: 'medical',
+      requestId: '123e4567-e89b-12d3-a456-426614174000',
+      decision: 'approved',
+      expectedVersion: 1,
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174001'
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects invalid request type', () => {
+    const result = DecisionSchema.safeParse({
+      requestType: 'invalid',
+      requestId: '123e4567-e89b-12d3-a456-426614174000',
+      decision: 'approved',
+      expectedVersion: 1,
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174001'
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('PaginationQuerySchema', () => {
+  it('defaults limit to 50', () => {
+    const result = PaginationQuerySchema.parse({});
+    expect(result.limit).toBe(50);
+  });
+
+  it('caps limit at 100', () => {
+    const result = PaginationQuerySchema.parse({ limit: '100' });
+    expect(result.limit).toBe(100);
+  });
+
+  it('rejects limit above 100', () => {
+    const result = PaginationQuerySchema.safeParse({ limit: '500' });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects negative limit', () => {
+    const result = PaginationQuerySchema.safeParse({ limit: '-1' });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('LoginSchema', () => {
+  it('rejects invalid email', () => {
+    const result = LoginSchema.safeParse({ email: 'not-email', password: 'password123' });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects short password', () => {
+    const result = LoginSchema.safeParse({ email: 'user@ciie.edu.in', password: 'short' });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('CreateFacultySchema', () => {
+  it('accepts valid payload', () => {
+    const result = CreateFacultySchema.safeParse({
+      email: 'new.prof@ciie.edu.in',
+      name: 'Dr. New Professor',
+      dept: 'Mechanical Engineering',
+      facultyDesignation: 'laukya',
+      initialPassword: 'TempPass123!'
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects invalid designation', () => {
+    const result = CreateFacultySchema.safeParse({
+      email: 'new.prof@ciie.edu.in',
+      name: 'Dr. New Professor',
+      dept: 'Mechanical Engineering',
+      facultyDesignation: 'invalid_role',
+      initialPassword: 'TempPass123!'
+    });
+    expect(result.success).toBe(false);
+  });
+});

@@ -1,0 +1,92 @@
+import type { Context, MiddlewareHandler, Next } from 'hono';
+import { getSupabase, verifySupabaseJwt } from '../services/db';
+import { logAudit } from '../services/audit';
+import { errorResponse } from '../utils/response';
+import type { Env } from '../config';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+declare module 'hono' {
+  interface ContextVariableMap {
+    authUser: AuthUser;
+    profile: import('@cii/shared').Profile;
+    requestId: string;
+  }
+}
+
+let loginFailuresCache = new Map<string, { count: number; lockedUntil: number }>();
+
+export async function checkLoginLock(env: Env, email: string): Promise<{ locked: boolean; attemptsLeft: number }> {
+  const record = loginFailuresCache.get(email);
+  if (record && record.lockedUntil > Date.now()) {
+    return { locked: true, attemptsLeft: 0 };
+  }
+  const count = record?.count || 0;
+  return { locked: false, attemptsLeft: Math.max(0, 10 - count) };
+}
+
+export async function registerLoginFailure(email: string): Promise<void> {
+  const now = Date.now();
+  const record = loginFailuresCache.get(email);
+  if (record && record.lockedUntil > now) return;
+  const newCount = (record && record.lockedUntil <= now ? 0 : record?.count || 0) + 1;
+  const lockedUntil = newCount >= 10 ? now + 15 * 60 * 1000 : 0;
+  loginFailuresCache.set(email, { count: lockedUntil > 0 ? 0 : newCount, lockedUntil });
+}
+
+export async function resetLoginFailures(email: string): Promise<void> {
+  loginFailuresCache.delete(email);
+}
+
+// Hono middleware. Reads the Worker env from the request context.
+export const requireAuth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  const env = c.env;
+  const authHeader = c.req.header('Authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return errorResponse(c, 401, 'UNAUTHORIZED', 'Authentication token is required.');
+  }
+  const token = authHeader.slice(7);
+  const { valid, user } = await verifySupabaseJwt(token, env);
+  if (!valid || !user) {
+    return errorResponse(c, 401, 'UNAUTHORIZED', 'Invalid or expired authentication token.');
+  }
+
+  // Load profile for role + status gate
+  const supabase = getSupabase(env);
+  const { data: profile, error: profileErr } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', user.sub)
+    .single();
+
+  if (profileErr || !profile) {
+    return errorResponse(c, 403, 'NO_PROFILE', 'No active profile found for this account.');
+  }
+
+  if (profile.status === 'deactivated') {
+    return errorResponse(c, 403, 'ACCOUNT_DEACTIVATED', 'This account has been deactivated. Contact an administrator.');
+  }
+
+  c.set('authUser', { id: user.sub, email: user.email, role: profile.role });
+  c.set('profile', profile);
+  c.set('requestId', crypto.randomUUID());
+
+  await next();
+};
+
+export function requireRole(...roles: string[]) {
+  return async (c: Context, next: Next) => {
+    const profile = c.get('profile');
+    if (!profile) {
+      return errorResponse(c, 401, 'UNAUTHORIZED', 'Authentication required.');
+    }
+    if (roles.length > 0 && !roles.includes(profile.role)) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to access this resource.');
+    }
+    await next();
+  };
+}

@@ -1,0 +1,23 @@
+{
+  "name": "ciie-portal",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "worker",
+    "frontend"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "vitest run --config tests/vitest.config.ts",
+    "dev:worker": "npm run dev -w @cii/worker",
+    "dev:frontend": "npm run dev -w @cii/frontend",
+    "build": "npm run build -w @cii/frontend",
+    "deploy:worker": "npm run deploy -w @cii/worker"
+  },
+  "devDependencies": {
+    "vitest": "^2.0.0",
+    "typescript": "^5.4.0"
+  }
+}
