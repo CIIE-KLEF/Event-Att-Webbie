@@ -5,6 +5,7 @@ export interface Env {
 
   // Turnstile
   TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_HOSTNAMES?: string;
 
   // Notifications
   RESEND_API_KEY?: string;
