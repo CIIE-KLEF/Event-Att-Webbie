@@ -83,18 +83,22 @@ export function ManageUsers() {
       empId?: string;
       phone?: string;
       displayName?: string;
-    }): Promise<{ temporaryPassword?: string; temporaryPasswordExpiresAt?: string }> => {
-      return request<{ temporaryPassword?: string; temporaryPasswordExpiresAt?: string }>('/api/admin/faculty', {
+    }): Promise<{ email: string; temporaryPassword?: string; temporaryPasswordExpiresAt?: string }> => {
+      return request<{ email: string; temporaryPassword?: string; temporaryPasswordExpiresAt?: string }>('/api/admin/faculty', {
         method: 'POST',
         body: JSON.stringify(input)
       });
     },
     onSuccess: (res) => {
-      toast.success(
-        res.temporaryPassword
-          ? `Faculty account created. Temporary password: ${res.temporaryPassword}`
-          : 'Faculty account created.'
-      );
+      toast.success('Faculty account created.');
+      if (res.temporaryPassword) {
+        setCredentials({
+          email: res.email,
+          password: res.temporaryPassword,
+          expiresAt: res.temporaryPasswordExpiresAt,
+          note: 'Give this password to the faculty member. It is valid for 72 hours.'
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
     onError: (err: unknown) => {
@@ -130,14 +134,47 @@ export function ManageUsers() {
   const [newCallSign, setNewCallSign] = useState('');
   const [newDesignation, setNewDesignation] = useState<FacultyDesignation>('assistant_professor');
   const [newIsCounsellor, setNewIsCounsellor] = useState(false);
+  const [credentials, setCredentials] = useState<{
+    email: string;
+    password: string;
+    expiresAt?: string | null;
+    note?: string;
+  } | null>(null);
+  const [revealingId, setRevealingId] = useState<string | null>(null);
+
+  async function showTemporaryPassword(id: string) {
+    setRevealingId(id);
+    try {
+      const res = await request<{ email: string; temporaryPassword: string; expiresAt: string | null }>(
+        `/api/admin/users/${id}/temp-password`
+      );
+      setCredentials({
+        email: res.email,
+        password: res.temporaryPassword,
+        expiresAt: res.expiresAt,
+        note: 'Give this password to the faculty member. It is cleared after the first password change.'
+      });
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Could not read the temporary password.');
+    } finally {
+      setRevealingId(null);
+    }
+  }
 
   const resetMfaMutation = useMutation({
     mutationFn: async (id: string) =>
-      request<{ temporaryPassword: string; message: string }>(`/api/admin/users/${id}/mfa-reset`, {
+      request<{ temporaryPassword: string; temporaryPasswordExpiresAt: string }>(`/api/admin/users/${id}/mfa-reset`, {
         method: 'POST'
       }),
-    onSuccess: (res) => {
-      toast.success(`MFA reset. New temporary password: ${res.temporaryPassword}`, { duration: 15000 });
+    onSuccess: (res, id) => {
+      const user = allUsers.find((u) => u.id === id);
+      toast.success('MFA reset. Share the new temporary password.');
+      setCredentials({
+        email: user?.email || '',
+        password: res.temporaryPassword,
+        expiresAt: res.temporaryPasswordExpiresAt,
+        note: 'MFA is off. The faculty member sets a new password, then a new authenticator.'
+      });
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
     onError: (err: unknown) => {
@@ -275,6 +312,50 @@ export function ManageUsers() {
         </CardContent>
       </Card>
 
+      {credentials && (
+        <Card className="border-primary-500/40 bg-primary-50/40">
+          <CardHeader>
+            <CardTitle>Temporary password</CardTitle>
+            <CardDescription>{credentials.note}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 border border-line bg-card px-3 py-2">
+              <div>
+                <p className="text-[12px] text-muted-foreground">Email</p>
+                <p className="font-mono text-[13px]">{credentials.email}</p>
+              </div>
+              <div>
+                <p className="text-[12px] text-muted-foreground">Password</p>
+                <p className="font-mono text-[13px] font-semibold">{credentials.password}</p>
+              </div>
+              {credentials.expiresAt && (
+                <div>
+                  <p className="text-[12px] text-muted-foreground">Expires</p>
+                  <p className="text-[13px]">{new Date(credentials.expiresAt).toLocaleString()}</p>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard?.writeText(
+                    `Email: ${credentials.email}\nTemporary password: ${credentials.password}`
+                  );
+                  toast.success('Credentials copied.');
+                }}
+              >
+                Copy
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setCredentials(null)}>
+                Dismiss
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>All users</CardTitle>
@@ -315,6 +396,16 @@ export function ManageUsers() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={user.status === 'active' ? 'success' : 'destructive'}>{user.status}</Badge>
+                    {user.role === 'faculty' && user.must_change_password && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={revealingId === user.id}
+                        onClick={() => showTemporaryPassword(user.id)}
+                      >
+                        {revealingId === user.id ? 'Loading…' : 'Temp password'}
+                      </Button>
+                    )}
                     {user.role === 'faculty' && (
                       <Button
                         variant="outline"

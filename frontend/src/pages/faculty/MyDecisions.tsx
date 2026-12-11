@@ -39,13 +39,10 @@ export function MyDecisions() {
       const res = await request<{ data: DecidedItem[]; nextCursor: string | null; hasMore: boolean }>(
         `/api/requests${qs.toString() ? `?${qs}` : ''}`
       );
-      const designation = profile?.faculty_designation;
       return {
         ...res,
         data: res.data.filter((item) =>
-          (item.approvals || []).some(
-            (a) => a.approver_id === profile?.id || (!!designation && a.approver_key === designation)
-          )
+          (item.approvals || []).some((a) => a.approver_id === profile?.id)
         )
       };
     },
@@ -54,7 +51,6 @@ export function MyDecisions() {
   });
 
   const allItems = (data?.pages || []).flatMap((p) => p.data);
-  const designation = profile?.faculty_designation;
 
   return (
     <div className="space-y-6">
@@ -87,9 +83,7 @@ export function MyDecisions() {
         <>
       <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
         {allItems.map((item) => {
-          const myApproval = (item.approvals || []).find(
-            (a) => a.approver_id === profile?.id || (!!designation && a.approver_key === designation)
-          );
+          const myApproval = (item.approvals || []).find((a) => a.approver_id === profile?.id);
           const { variant, label, icon } = statusBadgeVariant(item.status);
           const title = item.request_type === 'event' ? item.event_name : item.reason;
           return (

@@ -251,7 +251,10 @@ export function ApprovalSetup() {
             <Input id="new-sign" value={newCallSign} onChange={(e) => setNewCallSign(e.target.value)} placeholder="Optional" />
           </div>
           <div className="flex items-end">
-            <Button onClick={() => addMutation.mutate()} disabled={addMutation.isPending}>
+            <Button
+              onClick={() => addMutation.mutate()}
+              disabled={addMutation.isPending || !newKey || !newCallSign.trim()}
+            >
               {addMutation.isPending ? 'Adding…' : 'Add'}
             </Button>
           </div>

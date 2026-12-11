@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { MfaCodeSchema, OnboardingPasswordSchema } from '@cii/shared';
-import { createAuthClient, getSupabase } from '../services/db';
+import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
 import { requireAuth } from '../middleware/auth';
@@ -48,17 +48,13 @@ onboarding.post(
       return errorResponse(c, 400, 'NOT_REQUIRED', 'Password onboarding is for faculty accounts.');
     }
 
-    const authClient = createAuthClient(c.env);
-    const { error: verifyErr } = await authClient.auth.signInWithPassword({
-      email: user.email,
-      password: body.currentPassword
-    });
-    if (verifyErr) {
-      return errorResponse(c, 400, 'CURRENT_PASSWORD_INVALID', 'Your current password is not correct.');
-    }
-
-    if (body.password === body.currentPassword) {
-      return errorResponse(c, 400, 'SAME_PASSWORD', 'Choose a password that is different from the temporary one.');
+    // The signed-in session already proves the temporary login. Reject only a
+    // direct reuse of the temporary password, checked against its digest.
+    if (profile.temp_password_digest) {
+      const digest = await sha256Hex(`temp:${body.password}`);
+      if (digest === profile.temp_password_digest) {
+        return errorResponse(c, 400, 'SAME_PASSWORD', 'Choose a password that is different from the temporary one.');
+      }
     }
 
     const { error: updateErr } = await supabase.auth.admin.updateUserById(user.id, {
@@ -73,6 +69,7 @@ onboarding.post(
       .update({
         must_change_password: false,
         temp_password_digest: null,
+        temp_password_cipher: null,
         temp_password_expires_at: null,
         password_changed_at: new Date().toISOString(),
         updated_at: new Date().toISOString()

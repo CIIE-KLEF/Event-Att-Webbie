@@ -67,10 +67,21 @@ export function useAuth() {
     }
 
     // The Worker runs the onboarding and MFA gate and issues the MFA token.
-    const result = await request<LoginResult>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password, turnstileToken })
-    });
+    let result: LoginResult;
+    try {
+      result = await request<LoginResult>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password, turnstileToken })
+      });
+    } catch (err) {
+      // Do not keep a half-open session when the backend refuses the login
+      // (expired temporary password, deactivated account).
+      await supabase.auth.signOut().catch(() => undefined);
+      sessionStorage.removeItem('mfaToken');
+      sessionStorage.removeItem('mfaTicket');
+      setProfile(null);
+      throw err;
+    }
 
     sessionStorage.removeItem('mfaToken');
     sessionStorage.removeItem('mfaTicket');

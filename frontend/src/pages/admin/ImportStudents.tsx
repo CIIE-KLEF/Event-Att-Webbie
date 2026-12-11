@@ -48,8 +48,8 @@ const GUESSES: Record<FieldKey, RegExp> = {
   dept: /branch|dept|department/i,
   teamName: /team/i,
   designation: /designation|position/i,
-  isCounsellor: /counsel/i,
-  counsellor: /counsel|mentor|advisor|guide/i
+  isCounsellor: /^(is\s*)?counsell?or(\s*flag)?$|counsellor\s*(flag|status)/i,
+  counsellor: /counsel.*(name|email|mentor)|mentor|advisor|guide/i
 };
 
 interface Draft {
@@ -253,7 +253,7 @@ export function ImportStudents() {
         teamName: d.teamName || null,
         counsellor: d.counsellor || null,
         designation: normalizeDesignation(d.designation) || null,
-        isCounsellor: isYes(d.isCounsellor)
+        isCounsellor: mapping.isCounsellor ? isYes(d.isCounsellor) : undefined
       }));
       return request<ImportResult>('/api/import/rows', {
         method: 'POST',
@@ -385,11 +385,12 @@ export function ImportStudents() {
                     const kind = kindOf(d);
                     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email);
                     const designation = normalizeDesignation(d.designation);
+                    const duplicate = drafts.findIndex((x) => x.email === d.email) !== index;
                     const invalid =
                       !d.name ||
                       !emailOk ||
                       (kind === 'faculty' && !designation) ||
-                      drafts.findIndex((x) => x.email === d.email) !== index;
+                      duplicate;
                     return (
                       <tr key={`${d.row}-${index}`} className="border-t border-line align-top">
                         <td className="px-2 py-1.5 text-muted-foreground">{d.row}</td>
@@ -445,7 +446,9 @@ export function ImportStudents() {
                           />
                         </td>
                         <td className="px-2 py-1.5">
-                          {invalid ? (
+                          {duplicate ? (
+                            <span className="font-semibold text-warning">Duplicate</span>
+                          ) : invalid ? (
                             <span className="font-semibold text-danger">Invalid</span>
                           ) : (
                             <span className="font-semibold text-success">Ready</span>

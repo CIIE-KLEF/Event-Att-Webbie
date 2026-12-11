@@ -55,11 +55,7 @@ export function ReviewQueue() {
 
   const myStep = (type: 'event' | 'medical'): ResolvedApproverStep | undefined => {
     const steps = type === 'event' ? approverData?.event : approverData?.medical;
-    return (steps || []).find(
-      (s) =>
-        s.faculty_id === profile?.id ||
-        (!s.approver_key.startsWith('faculty:') && s.approver_key === profile?.faculty_designation)
-    );
+    return (steps || []).find((s) => s.faculty_id === profile?.id);
   };
 
   const eventStep = myStep('event');

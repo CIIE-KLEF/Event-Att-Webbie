@@ -6,6 +6,8 @@ import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
+import { encryptSecret } from '../services/secrets';
+import { sha256Hex } from '../services/mfa';
 import type { Env } from '../config';
 
 const importRoutes = new Hono<{ Bindings: Env }>();
@@ -73,6 +75,7 @@ importRoutes.post(
     }
 
     const seenEmails = new Set<string>();
+    const duplicateRows = new Set<number>();
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
 
     const classify = (row: (typeof body.rows)[number]) => {
@@ -98,6 +101,7 @@ importRoutes.post(
         continue;
       }
       if (seenEmails.has(email)) {
+        duplicateRows.add(i);
         result.duplicates += 1;
         result.errors.push({ row: rowNumber, email, message: 'Duplicate email in this file. The first row is used.', type: 'duplicate' });
         continue;
@@ -142,7 +146,7 @@ importRoutes.post(
         if (row.empId) patch.emp_id = row.empId;
         if (row.phone) patch.phone = row.phone;
         patch.designation = designation;
-        if (row.isCounsellor !== undefined) patch.is_counsellor = row.isCounsellor;
+        if (row.isCounsellor === true || row.isCounsellor === false) patch.is_counsellor = row.isCounsellor;
         await supabase.from('profiles').update(patch).eq('id', existing.id);
         result.updated += 1;
         byEmail.set(email, { ...existing, ...patch });
@@ -169,6 +173,8 @@ importRoutes.post(
           status: 'active',
           must_change_password: true,
           temp_password_expires_at: expiresAt,
+          temp_password_cipher: await encryptSecret(c.env, password),
+          temp_password_digest: await sha256Hex(`temp:${password}`),
           ...base
         })
         .select('id, role, email, name, is_counsellor, designation')
@@ -193,7 +199,7 @@ importRoutes.post(
       const rowNumber = i + 1;
       const email = row.email.trim().toLowerCase();
       if (classify(row) === 'faculty') continue;
-      if (!seenEmails.has(email)) continue;
+      if (!seenEmails.has(email) || duplicateRows.has(i)) continue;
 
       const existing = byEmail.get(email);
       if (!row.studentId) result.missing += 1;

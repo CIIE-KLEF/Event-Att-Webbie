@@ -20,7 +20,6 @@ export function PasswordSetupPage() {
   const { profile, loading } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -38,16 +37,15 @@ export function PasswordSetupPage() {
 
   const allOk = rules.every((r) => r.test(password));
   const matches = password.length > 0 && password === confirmPassword;
-  const different = password.length > 0 && password !== currentPassword;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!allOk || !matches || !different) return;
+    if (!allOk || !matches) return;
     setSubmitting(true);
     try {
       await request('/api/onboarding/password', {
         method: 'POST',
-        body: JSON.stringify({ currentPassword, password, confirmPassword })
+        body: JSON.stringify({ password, confirmPassword })
       });
       // A password change ends the old session. Open a fresh one with the new
       // password before the MFA step.
@@ -86,16 +84,6 @@ export function PasswordSetupPage() {
 
       <form onSubmit={submit} className="mt-7 space-y-4" noValidate>
         <div>
-          <label htmlFor="current-password" className="label">Temporary password</label>
-          <Input
-            id="current-password"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-          />
-        </div>
-        <div>
           <label htmlFor="new-password" className="label">New password</label>
           <Input
             id="new-password"
@@ -115,7 +103,6 @@ export function PasswordSetupPage() {
             onChange={(e) => setConfirmPassword(e.target.value)}
           />
           {confirmPassword && !matches && <p className="field-error">The passwords do not match.</p>}
-          {password && !different && <p className="field-error">Do not reuse the temporary password.</p>}
         </div>
 
         <ul className="space-y-1 border border-line bg-muted/30 p-3 text-[12.5px]">
@@ -126,7 +113,7 @@ export function PasswordSetupPage() {
           ))}
         </ul>
 
-        <Button type="submit" size="lg" className="w-full" disabled={submitting || !allOk || !matches || !different}>
+        <Button type="submit" size="lg" className="w-full" disabled={submitting || !allOk || !matches}>
           {submitting ? 'Saving…' : 'Save password and continue'}
         </Button>
       </form>

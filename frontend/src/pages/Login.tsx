@@ -60,7 +60,12 @@ export function LoginPage() {
       toast.success('Signed in successfully.');
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      const message = err instanceof ApiRequestError ? err.message : 'Login failed. Please check your credentials.';
+      const message =
+        err instanceof ApiRequestError
+          ? err.message
+          : err instanceof Error && err.message
+            ? err.message
+            : 'Login failed. Please check your credentials.';
       toast.error(message);
     } finally {
       setSubmitting(false);

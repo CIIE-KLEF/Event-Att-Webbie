@@ -40,11 +40,15 @@ async function verifyTurnstile(env: Env, token: string | undefined): Promise<boo
   }
 }
 
+// ALLOWED_SELF_SIGNUP_DOMAIN may list several domains: "ciie.edu.in,gmail.com".
 function emailAllowed(env: Env, email: string): boolean {
-  const allowed = (env.ALLOWED_SELF_SIGNUP_DOMAIN || '').toLowerCase().replace(/^@/, '');
-  if (!allowed) return false;
+  const allowed = (env.ALLOWED_SELF_SIGNUP_DOMAIN || '')
+    .toLowerCase()
+    .split(',')
+    .map((d) => d.trim().replace(/^@/, ''))
+    .filter(Boolean);
   const domain = email.split('@')[1] || '';
-  return domain === allowed || domain.endsWith(`.${allowed}`);
+  return allowed.some((d) => domain === d || domain.endsWith(`.${d}`));
 }
 
 auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) => {
@@ -306,11 +310,13 @@ auth.get('/me', requireAuth, async (c) => {
     }
   }
 
-  const { mfa_secret, mfa_recovery_codes, temp_password_digest, ...safeProfile } = profile as typeof profile & {
-    mfa_secret?: unknown;
-    mfa_recovery_codes?: unknown;
-    temp_password_digest?: unknown;
-  };
+  const { mfa_secret, mfa_recovery_codes, temp_password_digest, temp_password_cipher, ...safeProfile } =
+    profile as typeof profile & {
+      mfa_secret?: unknown;
+      mfa_recovery_codes?: unknown;
+      temp_password_digest?: unknown;
+      temp_password_cipher?: unknown;
+    };
 
   return c.json({
     profile: {

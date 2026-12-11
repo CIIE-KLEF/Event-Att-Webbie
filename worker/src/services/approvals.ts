@@ -86,19 +86,14 @@ export async function resolveApproverKey(
 }
 
 export async function getCounsellor(env: Env, profile: Profile): Promise<Profile | null> {
-  if (!profile.counsellor_id) {
-    // Fall back to a faculty member with the Student Counsellor designation.
-    const supabase = getSupabase(env);
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('is_counsellor', true)
-      .eq('role', 'faculty')
-      .eq('status', 'active')
-      .limit(1);
-    return (data?.[0] as Profile) || null;
-  }
+  // A student sees only the counsellor assigned to them, never a fallback.
+  if (!profile.counsellor_id) return null;
   const supabase = getSupabase(env);
-  const { data } = await supabase.from('profiles').select('*').eq('id', profile.counsellor_id).single();
-  return (data as Profile) || null;
+  const { data } = await supabase
+    .from('profiles')
+    .select('id, name, dept, display_name, designation, is_counsellor, role, status, email')
+    .eq('id', profile.counsellor_id)
+    .maybeSingle();
+  if (!data || data.role !== 'faculty' || data.status !== 'active') return null;
+  return data as unknown as Profile;
 }

@@ -307,8 +307,17 @@ export function RequestDetailPage() {
       )}
 
       <div className="text-right">
-        <Link to="/history" className="text-sm text-accent-600 hover:underline">
-          ← Back to history
+        <Link
+          to={
+            profile?.role === 'admin'
+              ? '/admin/requests'
+              : profile?.role === 'faculty'
+                ? '/faculty/queue'
+                : '/history'
+          }
+          className="text-sm text-accent-600 hover:underline"
+        >
+          ← {profile?.role === 'admin' ? 'Back to all requests' : profile?.role === 'faculty' ? 'Back to review queue' : 'Back to history'}
         </Link>
       </div>
     </div>

@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
 import { ProfileUpdateSchema, PaginationQuerySchema } from '@cii/shared';
-import { getSupabase } from '../services/db';
+import { createAuthClient, getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import type { Env } from '../config';
 import { getCounsellor, listFaculty } from '../services/approvals';
@@ -29,11 +30,13 @@ profileRoutes.get('/', requireAuth, async (c) => {
     }
   }
 
-  const { mfa_secret, mfa_recovery_codes, temp_password_digest, ...safeProfile } = profile as typeof profile & {
-    mfa_secret?: unknown;
-    mfa_recovery_codes?: unknown;
-    temp_password_digest?: unknown;
-  };
+  const { mfa_secret, mfa_recovery_codes, temp_password_digest, temp_password_cipher, ...safeProfile } =
+    profile as typeof profile & {
+      mfa_secret?: unknown;
+      mfa_recovery_codes?: unknown;
+      temp_password_digest?: unknown;
+      temp_password_cipher?: unknown;
+    };
 
   return c.json({
     profile: {
@@ -94,6 +97,52 @@ profileRoutes.patch('/', requireAuth, zValidator('json', ProfileUpdateSchema), a
 
   return c.json({ success: true, profile: { ...data, email: data.email || user.email } });
 });
+
+// A faculty member may replace their own authenticator after login. The
+// current password is checked again, and MFA must be enrolled again at once.
+profileRoutes.post(
+  '/mfa/reset',
+  requireAuth,
+  requireRole('faculty'),
+  zValidator('json', z.object({ password: z.string().min(1, 'Enter your password') })),
+  async (c) => {
+    const profile = c.get('profile');
+    const user = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+
+    const authClient = createAuthClient(c.env);
+    const { error: verifyErr } = await authClient.auth.signInWithPassword({
+      email: user.email,
+      password: body.password
+    });
+    if (verifyErr) {
+      return errorResponse(c, 400, 'CURRENT_PASSWORD_INVALID', 'Your password is not correct.');
+    }
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        mfa_enabled: false,
+        mfa_secret: null,
+        mfa_enrolled_at: null,
+        mfa_recovery_codes: [],
+        onboarding_completed_at: null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', user.id);
+
+    if (error) {
+      return errorResponse(c, 500, 'MFA_RESET_FAILED', 'Could not reset two-factor authentication.');
+    }
+
+    await logAudit(c.env, user.id, 'SELF_MFA_RESET', 'profiles', user.id, {
+      mfa_enabled: profile.mfa_enabled
+    }, { mfa_enabled: false });
+
+    return c.json({ success: true, message: 'Add a new authenticator now.' });
+  }
+);
 
 // Active approvers for both request types, with the names students see.
 profileRoutes.get('/approvers', requireAuth, async (c) => {

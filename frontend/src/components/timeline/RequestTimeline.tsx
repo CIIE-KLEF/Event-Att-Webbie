@@ -56,7 +56,7 @@ export function RequestTimeline({ approvals, approvers, requestStatus }: Request
                 className={cn(
                   'text-[11.5px] font-semibold',
                   isApproved && 'text-success',
-                  isRejected && 'text-accent-600',
+                  isRejected && 'text-danger',
                   !approval && 'text-muted-foreground'
                 )}
               >

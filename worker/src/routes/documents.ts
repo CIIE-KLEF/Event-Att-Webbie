@@ -62,8 +62,9 @@ documents.post(
     const table = category === 'medical_proof' ? 'medical_requests' : 'event_requests';
     const { data: reqData, error: reqErr } = await supabase
       .from(table)
-      .select('id, status')
+      .select('id, status, student_id')
       .eq('id', requestIdStr)
+      .eq('student_id', user.id)
       .single();
 
     if (reqErr || !reqData) {

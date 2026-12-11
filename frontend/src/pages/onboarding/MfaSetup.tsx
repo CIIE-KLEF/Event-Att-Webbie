@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import QRCode from 'qrcode';
 import { toast } from 'sonner';
 import { request, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
@@ -17,10 +18,18 @@ export function MfaSetupPage() {
   const { profile, loading, logout } = useAuth();
   const navigate = useNavigate();
   const [setup, setSetup] = useState<SetupData | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState('');
   const [code, setCode] = useState('');
   const [starting, setStarting] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!setup?.otpauthUrl) return;
+    QRCode.toDataURL(setup.otpauthUrl, { width: 240, margin: 1 })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(''));
+  }, [setup]);
 
   useEffect(() => {
     if (loading) return;
@@ -32,6 +41,15 @@ export function MfaSetupPage() {
       navigate('/onboarding/password', { replace: true });
     }
   }, [loading, profile, navigate]);
+
+  // Show the QR straight away. The ref stops a second secret when effects run twice.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (loading || !profile || autoStarted.current) return;
+    if (profile.role !== 'faculty' || profile.must_change_password || profile.mfa_enabled) return;
+    autoStarted.current = true;
+    start();
+  }, [loading, profile]);
 
   async function start() {
     setStarting(true);
@@ -117,7 +135,26 @@ export function MfaSetupPage() {
           ) : (
             <>
               <div className="border border-line bg-card p-4">
-                <p className="text-[12px] font-semibold text-muted-foreground">Setup key</p>
+                <p className="text-[12px] font-semibold text-muted-foreground">Scan this QR code</p>
+                <div className="mt-3 flex justify-center">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt="QR code for the authenticator app"
+                      className="h-[240px] w-[240px] border border-line bg-white p-2"
+                    />
+                  ) : (
+                    <div className="flex h-[240px] w-[240px] items-center justify-center border border-line bg-muted text-[12px] text-muted-foreground">
+                      Preparing QR code…
+                    </div>
+                  )}
+                </div>
+                <p className="mt-3 text-[12px] text-muted-foreground">
+                  Open your authenticator app, choose “Scan QR code”, and point it at the square.
+                </p>
+                <p className="mt-4 text-[12px] font-semibold text-muted-foreground">
+                  Or type this setup key
+                </p>
                 <p className="mt-2 break-all font-mono text-[15px] tracking-[0.12em]">{setup.secret}</p>
                 <p className="mt-2 text-[12px] text-muted-foreground">
                   Add this key to your authenticator app as a time-based (TOTP) account.

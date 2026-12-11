@@ -76,6 +76,8 @@ export interface Profile {
   /** Worker-only fields. Never sent to the browser. */
   mfa_secret?: string | null;
   mfa_recovery_codes?: string[];
+  temp_password_digest?: string | null;
+  temp_password_cipher?: string | null;
   temp_password_expires_at?: string | null;
   onboarding_completed_at?: string | null;
   created_at: string;

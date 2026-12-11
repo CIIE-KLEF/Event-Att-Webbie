@@ -69,17 +69,12 @@ export const StrongPasswordSchema = z
 
 export const OnboardingPasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, 'Enter your temporary password'),
     password: StrongPasswordSchema,
     confirmPassword: z.string()
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'The passwords do not match',
     path: ['confirmPassword']
-  })
-  .refine((data) => data.password !== data.currentPassword, {
-    message: 'Do not reuse the temporary password',
-    path: ['password']
   });
 export type OnboardingPasswordInput = z.infer<typeof OnboardingPasswordSchema>;
 

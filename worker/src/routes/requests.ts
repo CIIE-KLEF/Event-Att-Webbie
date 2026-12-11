@@ -153,11 +153,29 @@ requests.get('/', requireAuth, zValidator('query', PaginationQuerySchema), async
     eQuery = eQuery.eq('student_id', user.id);
     mQuery = mQuery.eq('student_id', user.id);
   } else if (profile.role === 'faculty') {
-    // A faculty member sees medical requests only when they hold a medical step.
-    const medicalSteps = await getResolvedSteps(c.env, 'medical');
+    const [medicalSteps, eventSteps] = await Promise.all([
+      getResolvedSteps(c.env, 'medical'),
+      getResolvedSteps(c.env, 'event')
+    ]);
     const canViewMedical = medicalSteps.some((s) => s.faculty_id === user.id);
     if (!canViewMedical) {
       mQuery = mQuery.eq('id', '00000000-0000-0000-0000-000000000000'); // Return empty for medical
+    }
+
+    // Approvers see the whole queue. Other faculty see only their own students.
+    const holdsEventStep = eventSteps.some((s) => s.faculty_id === user.id);
+    if (!holdsEventStep) {
+      const { data: assigned } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('role', 'student')
+        .eq('counsellor_id', user.id);
+      const ids = (assigned || []).map((row) => row.id);
+      if (ids.length === 0) {
+        eQuery = eQuery.eq('id', '00000000-0000-0000-0000-000000000000');
+      } else {
+        eQuery = eQuery.in('student_id', ids);
+      }
     }
   }
 
@@ -377,10 +395,19 @@ requests.get('/:type/:id', requireAuth, async (c) => {
     return errorResponse(c, 403, 'FORBIDDEN', 'You can only view your own requests.');
   }
 
-  if (profile.role === 'faculty' && type === 'medical') {
-    const medicalSteps = await getResolvedSteps(c.env, 'medical');
-    if (!medicalSteps.some((s) => s.faculty_id === user.id)) {
-      return errorResponse(c, 403, 'FORBIDDEN', 'You are not an authorized reviewer for medical leaves.');
+  if (profile.role === 'faculty') {
+    if (type === 'medical') {
+      const medicalSteps = await getResolvedSteps(c.env, 'medical');
+      if (!medicalSteps.some((s) => s.faculty_id === user.id)) {
+        return errorResponse(c, 403, 'FORBIDDEN', 'You are not an authorized reviewer for medical leaves.');
+      }
+    } else {
+      const eventSteps = await getResolvedSteps(c.env, 'event');
+      const holdsEventStep = eventSteps.some((s) => s.faculty_id === user.id);
+      const ownerCounsellor = (requestRecord.profiles as { counsellor_id?: string | null } | null)?.counsellor_id;
+      if (!holdsEventStep && ownerCounsellor !== user.id) {
+        return errorResponse(c, 403, 'FORBIDDEN', 'This request is not for one of your assigned students.');
+      }
     }
   }
 
@@ -436,25 +463,6 @@ requests.get('/:type/:id', requireAuth, async (c) => {
         designation: c.designation,
         dept: c.dept,
         email: c.email
-      };
-    }
-  }
-  if (!counsellor) {
-    const { data: c } = await supabase
-      .from('profiles')
-      .select('id, name, display_name, designation, dept, email')
-      .eq('is_counsellor', true)
-      .eq('role', 'faculty')
-      .eq('status', 'active')
-      .limit(1);
-    if (c?.[0]) {
-      counsellor = {
-        id: c[0].id,
-        name: c[0].name,
-        call_sign: c[0].display_name || c[0].name,
-        designation: c[0].designation,
-        dept: c[0].dept,
-        email: c[0].email
       };
     }
   }

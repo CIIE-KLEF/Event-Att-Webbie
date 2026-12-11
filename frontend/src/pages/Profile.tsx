@@ -14,6 +14,7 @@ import { DESIGNATION_LABELS } from '@shared/types';
 export function ProfilePage() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
+  const [mfaPassword, setMfaPassword] = useState('');
   const [form, setForm] = useState({
     name: '',
     dept: '',
@@ -106,6 +107,21 @@ export function ProfilePage() {
     },
     onError: (err: unknown) => {
       toast.error(err instanceof ApiRequestError ? err.message : 'Could not save your profile.');
+    }
+  });
+
+  const resetMfa = useMutation({
+    mutationFn: async () =>
+      request('/api/profile/mfa/reset', {
+        method: 'POST',
+        body: JSON.stringify({ password: mfaPassword })
+      }),
+    onSuccess: () => {
+      toast.success('MFA is off. Add your new authenticator now.');
+      window.location.href = '/onboarding/mfa';
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Could not reset MFA.');
     }
   });
 
@@ -249,6 +265,41 @@ export function ProfilePage() {
           )}
         </CardContent>
       </Card>
+
+      {isFaculty && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Two-factor authentication</CardTitle>
+            <CardDescription>
+              Status: {p?.mfa_enabled ? 'on' : 'not set'}. Reset it to move to a new phone or a new
+              authenticator app. You must set up MFA again before the dashboard opens.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="max-w-sm">
+              <label htmlFor="mfa-password" className="label">Confirm your password</label>
+              <Input
+                id="mfa-password"
+                type="password"
+                autoComplete="current-password"
+                value={mfaPassword}
+                onChange={(e) => setMfaPassword(e.target.value)}
+              />
+            </div>
+            <Button
+              variant="outline"
+              disabled={resetMfa.isPending || mfaPassword.length < 1}
+              onClick={() => {
+                if (window.confirm('Reset MFA? You must add a new authenticator now.')) {
+                  resetMfa.mutate();
+                }
+              }}
+            >
+              {resetMfa.isPending ? 'Resetting…' : 'Reset authenticator'}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="flex justify-end">
         <Button onClick={() => save.mutate()} disabled={save.isPending}>
