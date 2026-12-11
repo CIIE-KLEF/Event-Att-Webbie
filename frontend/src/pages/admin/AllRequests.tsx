@@ -54,7 +54,10 @@ export function AllRequests() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">All requests</h1>
+      <header className="border-b border-line pb-5">
+        <h1 className="page-title">All requests</h1>
+        <p className="page-sub">Every event permission and medical leave, across all departments.</p>
+      </header>
 
       <div className="flex flex-wrap gap-2">
         <div className="flex-1">
@@ -68,7 +71,7 @@ export function AllRequests() {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as RequestStatus | '')}
-          className="h-10 rounded-md border bg-background px-3 text-sm"
+          className="h-9 rounded-md border border-line bg-card px-3 text-sm"
           aria-label="Filter by status"
         >
           {STATUS_OPTIONS.map((opt) => (
@@ -83,7 +86,7 @@ export function AllRequests() {
         <SkeletonList count={4} />
       ) : isError ? (
         <Card>
-          <CardContent className="py-8 text-center text-sm text-red-600">
+          <CardContent className="py-8 text-center text-sm text-danger">
             Could not load requests. <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>Retry</Button>
           </CardContent>
         </Card>
@@ -93,7 +96,7 @@ export function AllRequests() {
         </Card>
       ) : (
         <>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
             {allItems.map((item) => {
               const { variant, label, icon } = statusBadgeVariant(item.status);
               const title = item.request_type === 'event' ? item.event_name : item.reason;
@@ -101,7 +104,7 @@ export function AllRequests() {
                 <li key={`${item.request_type}-${item.id}`}>
                   <Link
                     to={item.request_type === 'event' ? `/event/${item.id}` : `/medical/${item.id}`}
-                    className="block rounded-lg border p-4 transition-colors hover:bg-muted"
+                    className="block px-5 py-4 transition-colors hover:bg-muted/40"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">

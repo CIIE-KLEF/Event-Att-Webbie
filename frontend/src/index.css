@@ -1,3 +1,149 @@
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg: 241 243 238;
+    --surface: 255 255 254;
+    --ink: 22 32 44;
+    --muted: 230 234 226;
+    --muted-fg: 91 102 114;
+    --line: 212 218 209;
+
+    --primary-50: 238 242 247;
+    --primary-100: 219 227 236;
+    --primary-500: 43 68 103;
+    --primary-600: 27 47 74;
+    --primary-700: 20 36 61;
+    --primary-900: 13 25 41;
+
+    --accent-50: 251 237 239;
+    --accent-100: 246 217 221;
+    --accent-500: 163 42 59;
+    --accent-600: 140 33 48;
+    --accent-700: 116 26 39;
+
+    --success: 47 107 79;
+    --success-soft: 231 240 234;
+    --warning: 138 90 18;
+    --warning-soft: 247 238 220;
+    --danger: 163 42 59;
+    --danger-soft: 251 237 239;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --bg: 15 20 27;
+    --surface: 22 29 39;
+    --ink: 233 235 230;
+    --muted: 30 39 51;
+    --muted-fg: 156 168 180;
+    --line: 44 56 70;
+
+    --primary-50: 26 36 49;
+    --primary-100: 34 48 63;
+    --primary-500: 59 90 130;
+    --primary-600: 46 70 104;
+    --primary-700: 38 60 89;
+    --primary-900: 12 18 26;
+
+    --accent-50: 46 26 30;
+    --accent-100: 66 34 40;
+    --accent-500: 200 74 92;
+    --accent-600: 178 58 76;
+    --accent-700: 150 45 62;
+
+    --success: 126 196 158;
+    --success-soft: 28 48 38;
+    --warning: 226 180 104;
+    --warning-soft: 52 42 24;
+    --danger: 214 108 122;
+    --danger-soft: 50 28 32;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+
+  ::selection {
+    background: rgb(var(--accent-100));
+    color: rgb(var(--ink));
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent-600));
+    outline-offset: 2px;
+  }
+
+  .skeleton {
+    @apply animate-pulse bg-muted;
+    border-radius: 2px;
+  }
+
+  input[type='date']::-webkit-calendar-picker-indicator {
+    opacity: 0.55;
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .page-title {
+    @apply font-display text-3xl font-medium tracking-tight text-foreground;
+  }
+
+  .page-sub {
+    @apply mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground;
+  }
+
+  .panel {
+    @apply border border-line bg-card;
+  }
+
+  .panel-title {
+    @apply font-display text-lg font-medium tracking-tight text-foreground;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[13px] font-medium text-foreground;
+  }
+
+  .field-error {
+    @apply mt-1.5 text-xs font-medium text-danger;
+  }
+
+  .rule {
+    @apply border-t border-line;
+  }
+
+  .data-row {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 last:border-b-0;
+  }
+
+  .seal {
+    @apply flex items-center justify-center bg-accent-600 font-display text-white;
+  }
+
+  .stat-value {
+    @apply font-display text-4xl font-medium tabular-nums tracking-tight;
+  }
+}

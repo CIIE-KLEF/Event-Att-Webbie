@@ -138,12 +138,15 @@ export function ReviewQueue() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Review queue</h1>
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-5">
+        <div>
+          <h1 className="page-title">Review queue</h1>
+          <p className="page-sub">Requests waiting for your decision.</p>
+        </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as RequestStatus | '')}
-          className="h-9 rounded-md border bg-background px-3 text-sm"
+          className="h-9 rounded-md border border-line bg-card px-3 text-sm"
           aria-label="Filter by status"
         >
           {statusOptions.map((opt) => (
@@ -152,13 +155,13 @@ export function ReviewQueue() {
             </option>
           ))}
         </select>
-      </div>
+      </header>
 
       {isLoading ? (
         <SkeletonList count={4} />
       ) : isError ? (
         <Card>
-          <CardContent className="py-8 text-center text-sm text-red-600">
+          <CardContent className="py-8 text-center text-sm text-danger">
             Could not load queue. <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>Retry</Button>
           </CardContent>
         </Card>
@@ -170,13 +173,13 @@ export function ReviewQueue() {
         </Card>
       ) : (
         <>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
             {allItems.map((item) => {
               const { variant, label, icon } = statusBadgeVariant(item.status);
               const title = item.request_type === 'event' ? item.event_name : item.reason;
               return (
                 <li key={`${item.request_type}-${item.id}`}>
-                  <div className="rounded-lg border p-4">
+                  <div className="px-5 py-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{title}</p>
@@ -228,7 +231,7 @@ export function ReviewQueue() {
             <CardContent className="space-y-3">
               {/* Document preview */}
               <div>
-                <label htmlFor="review-doc" className="mb-1 block text-sm font-medium">
+                <label htmlFor="review-doc" className="label">
                   Document (PDF / image, max 5 MB)
                 </label>
                 <input
@@ -244,7 +247,7 @@ export function ReviewQueue() {
                 {docFile && previewUrl && activeItem.request_type === 'medical' && (
                   <iframe src={previewUrl} title="PDF preview" className="mt-2 h-64 w-full rounded-md border" />
                 )}
-                {fileError && <p className="mt-1 text-xs text-red-600">{fileError}</p>}
+                {fileError && <p className="field-error">{fileError}</p>}
               </div>
 
               <div className="flex gap-2">
@@ -265,7 +268,7 @@ export function ReviewQueue() {
               </div>
 
               <div>
-                <label htmlFor="decision-comment" className="mb-1 block text-sm font-medium">
+                <label htmlFor="decision-comment" className="label">
                   {decision === 'rejected' ? 'Reason for rejection (required)' : 'Comment (optional)'}
                 </label>
                 <textarea
@@ -278,7 +281,7 @@ export function ReviewQueue() {
                   aria-invalid={decision === 'rejected' && comment.trim().length < 5}
                 />
                 {decision === 'rejected' && comment.trim().length < 5 && (
-                  <p className="mt-1 text-xs text-red-600">A reason of at least 5 characters is required.</p>
+                  <p className="field-error">A reason of at least 5 characters is required.</p>
                 )}
               </div>
 

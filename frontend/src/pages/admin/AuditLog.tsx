@@ -37,8 +37,11 @@ export function AuditLog() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Audit log</h1>
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-5">
+        <div>
+          <h1 className="page-title">Audit log</h1>
+          <p className="page-sub">A read-only record of every action taken in the portal.</p>
+        </div>
         <Button
           variant="outline"
           size="sm"
@@ -59,13 +62,13 @@ export function AuditLog() {
         >
           Export CSV
         </Button>
-      </div>
+      </header>
 
       {isLoading ? (
         <SkeletonList count={5} />
       ) : isError ? (
         <Card>
-          <CardContent className="py-8 text-center text-sm text-red-600">
+          <CardContent className="py-8 text-center text-sm text-danger">
             Could not load audit log. <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>Retry</Button>
           </CardContent>
         </Card>

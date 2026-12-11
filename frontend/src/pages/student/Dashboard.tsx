@@ -1,87 +1,126 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { request } from '../../lib/api';
+import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Badge, statusBadgeVariant } from '../../components/ui/badge';
 import { SkeletonList } from '../../components/common/Skeleton';
 import type { DashboardStats } from '@shared/types';
 import { formatDateTime } from '../../lib/utils';
 
 export function StudentDashboard() {
+  const { profile } = useAuth();
   const { data, isLoading, isError } = useQuery({
     queryKey: ['dashboard-stats'],
     queryFn: () => request<DashboardStats>('/api/requests/stats')
   });
 
+  const firstName = profile?.name?.split(' ')[0];
+
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Welcome back</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Track your event permissions and medical leaves.</p>
+    <div className="space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-5 border-b border-line pb-6">
+        <div>
+          <p className="text-[12px] font-semibold text-accent-600">Your record</p>
+          <h1 className="mt-2 font-display text-[34px] leading-tight tracking-tight">
+            Welcome back{firstName ? `, ${firstName}` : ''}
+          </h1>
+          <p className="page-sub">
+            Event permissions and medical leave, from request to final decision.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/new-event">
+            <Button>New event request</Button>
+          </Link>
+          <Link to="/new-medical">
+            <Button variant="outline">Medical leave</Button>
+          </Link>
+        </div>
       </header>
 
-      {/* Quick actions */}
-      <div className="flex flex-wrap gap-3">
-        <Link to="/new-event">
-          <Button>New event request</Button>
-        </Link>
-        <Link to="/new-medical">
-          <Button variant="outline">New medical leave</Button>
-        </Link>
-      </div>
+      <section aria-label="Request counts" className="grid grid-cols-2 border border-line bg-card sm:grid-cols-4">
+        <CountCell label="Pending" value={data?.pendingCount} index={0} />
+        <CountCell label="Approved" value={data?.approvedCount} index={1} />
+        <CountCell label="Rejected" value={data?.rejectedCount} index={2} />
+        <CountCell label="Completed" value={data?.completedCount} index={3} />
+      </section>
 
-      {/* Counts */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <CountTile label="Pending" value={data?.pendingCount} />
-        <CountTile label="Approved" value={data?.approvedCount} />
-        <CountTile label="Rejected" value={data?.rejectedCount} />
-        <CountTile label="Completed" value={data?.completedCount} />
-      </div>
+      <section className="border border-line bg-card shadow-dossier">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h2 className="panel-title">Recent activity</h2>
+          <Link to="/history" className="text-[12.5px] font-medium text-accent-600 underline-offset-4 hover:underline">
+            Full history
+          </Link>
+        </div>
 
-      {/* Recent activity */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent activity</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
+        {isLoading ? (
+          <div className="p-5">
             <SkeletonList count={3} />
-          ) : isError ? (
-            <p className="text-sm text-red-600">Could not load your activity. <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>Retry</Button></p>
-          ) : data && data.recentActivity.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No requests yet. Start by submitting an event or medical leave request.</p>
-          ) : (
-            <ul className="space-y-2">
-              {(data?.recentActivity || []).map((item) => {
-                const { variant, label, icon } = statusBadgeVariant(item.status);
-                return (
-                  <li key={`${item.type}-${item.id}`} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{item.title}</p>
-                      <p className="text-xs text-muted-foreground">{formatDateTime(item.updatedAt)}</p>
-                    </div>
-                    <Badge variant={variant}>
-                      <span aria-hidden="true">{icon}</span> {label}
-                    </Badge>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        ) : isError ? (
+          <div className="px-5 py-8 text-sm text-danger">
+            Your activity could not load.{' '}
+            <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+          </div>
+        ) : data && data.recentActivity.length === 0 ? (
+          <div className="px-5 py-10">
+            <p className="font-display text-lg">No requests yet</p>
+            <p className="mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-muted-foreground">
+              Start with an event request if you are travelling for a competition, or a medical leave
+              if you need time away from class.
+            </p>
+            <div className="mt-5 flex gap-2">
+              <Link to="/new-event">
+                <Button size="sm">Create event request</Button>
+              </Link>
+              <Link to="/new-medical">
+                <Button size="sm" variant="outline">
+                  Apply for leave
+                </Button>
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <ul>
+            {(data?.recentActivity || []).map((item) => {
+              const { variant, label, icon } = statusBadgeVariant(item.status);
+              return (
+                <li key={`${item.type}-${item.id}`} className="data-row">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{item.title}</p>
+                    <p className="mt-0.5 text-[12px] text-muted-foreground">
+                      {item.type === 'event' ? 'Event permission' : 'Medical leave'} ·{' '}
+                      {formatDateTime(item.updatedAt)}
+                    </p>
+                  </div>
+                  <Badge variant={variant}>
+                    <span aria-hidden="true">{icon}</span> {label}
+                  </Badge>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
 
-function CountTile({ label, value }: { label: string; value?: number }) {
+const cellBorders = [
+  'border-b border-r sm:border-b-0',
+  'border-b sm:border-b-0 sm:border-r',
+  'border-r',
+  ''
+];
+
+function CountCell({ label, value, index }: { label: string; value?: number; index: number }) {
   return (
-    <Card>
-      <CardContent className="pt-6">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums">{value ?? '—'}</p>
-      </CardContent>
-    </Card>
+    <div className={`border-line px-5 py-5 ${cellBorders[index]}`}>
+      <p className="text-[12px] font-medium text-muted-foreground">{label}</p>
+      <p className="stat-value mt-1">{value ?? '—'}</p>
+    </div>
   );
 }

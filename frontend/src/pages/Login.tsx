@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
+import { AuthShell } from '../components/layout/AuthShell';
 import { ApiRequestError } from '../lib/api';
 
 const loginSchema = z.object({
@@ -20,7 +20,7 @@ type LoginInput = z.infer<typeof loginSchema>;
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  
+
   const [submitting, setSubmitting] = useState(false);
 
   const {
@@ -52,60 +52,58 @@ export function LoginPage() {
   });
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-center">Sign in to CIIE Portal</CardTitle>
-          <CardDescription className="text-center">
-            Use your institutional email and password.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={onSubmit} className="space-y-4" noValidate>
-            <div>
-              <label htmlFor="email" className="mb-1 block text-sm font-medium">
-                Email address
-              </label>
-              <Input
-                id="email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@ciie.edu.in"
-                {...register('email')}
-                aria-invalid={!!errors.email}
-              />
-              {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
-            </div>
+    <AuthShell>
+      <div className="flex items-center gap-2 text-[12px] font-semibold text-accent-600">
+        <span className="h-px w-6 bg-accent-600" aria-hidden="true" />
+        Student records office
+      </div>
+      <h1 className="mt-4 font-display text-[30px] leading-tight tracking-tight">Sign in</h1>
+      <p className="mt-2 text-[13.5px] leading-relaxed text-muted-foreground">
+        Use your institutional email and password to continue.
+      </p>
 
-            <div>
-              <label htmlFor="password" className="mb-1 block text-sm font-medium">
-                Password
-              </label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••••"
-                {...register('password')}
-                aria-invalid={!!errors.password}
-              />
-              {errors.password && <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>}
-            </div>
+      <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
+        <div>
+          <label htmlFor="email" className="label">
+            Email address
+          </label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@ciie.edu.in"
+            {...register('email')}
+            aria-invalid={!!errors.email}
+          />
+          {errors.email && <p className="field-error">{errors.email.message}</p>}
+        </div>
 
-            <div className="turnstile" data-sitekey="" aria-label="Cloudflare Turnstile" />
+        <div>
+          <label htmlFor="password" className="label">
+            Password
+          </label>
+          <Input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Enter your password"
+            {...register('password')}
+            aria-invalid={!!errors.password}
+          />
+          {errors.password && <p className="field-error">{errors.password.message}</p>}
+        </div>
 
-            <Button type="submit" className="w-full" disabled={submitting}>
-              {submitting ? 'Signing in…' : 'Sign in'}
-            </Button>
-          </form>
+        <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+          {submitting ? 'Signing in…' : 'Sign in'}
+        </Button>
+      </form>
 
-          <div className="mt-4 space-y-2 text-center text-sm">
-            <Link to="/forgot-password" className="text-primary-600 hover:underline">
-              Forgot your password?
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+      <div className="mt-6 flex items-center justify-between border-t border-line pt-5 text-[12.5px]">
+        <Link to="/forgot-password" className="font-medium text-accent-600 underline-offset-4 hover:underline">
+          Forgot your password?
+        </Link>
+        <span className="text-muted-foreground">Accounts are issued by admin</span>
+      </div>
+    </AuthShell>
   );
 }

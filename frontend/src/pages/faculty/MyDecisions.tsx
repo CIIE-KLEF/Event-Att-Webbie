@@ -52,31 +52,36 @@ export function MyDecisions() {
   const allItems = (data?.pages || []).flatMap((p) => p.data);
   const designation = profile?.faculty_designation;
 
-  if (isLoading) return <SkeletonList count={4} />;
-  if (isError) {
-    return (
-      <Card>
-        <CardContent className="py-8 text-center text-sm text-red-600">
-          Could not load decisions. <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>Retry</Button>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (allItems.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-8 text-center text-sm text-muted-foreground">
-          You have not made any decisions yet.
-        </CardContent>
-      </Card>
-    );
-  }
-
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">My decisions</h1>
-      <ul className="space-y-2">
+    <div className="space-y-6">
+      <header className="border-b border-line pb-5">
+        <h1 className="page-title">My decisions</h1>
+        <p className="page-sub">Every request you have approved or rejected, with your comments.</p>
+      </header>
+
+      {isLoading ? (
+        <SkeletonList count={4} />
+      ) : isError ? (
+        <Card>
+          <CardContent className="py-8 text-center text-sm text-danger">
+            Could not load decisions.{' '}
+            <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+          </CardContent>
+        </Card>
+      ) : allItems.length === 0 ? (
+        <Card>
+          <CardContent className="px-5 py-10">
+            <p className="font-display text-lg">No decisions yet</p>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted-foreground">
+              Requests appear here after you approve or reject them from the review queue.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+      <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
         {allItems.map((item) => {
           const myApproval = (item.approvals || []).find((a) => a.approver_role === designation);
           const { variant, label, icon } = statusBadgeVariant(item.status);
@@ -85,7 +90,7 @@ export function MyDecisions() {
             <li key={`${item.request_type}-${item.id}`}>
               <Link
                 to={item.request_type === 'event' ? `/event/${item.id}` : `/medical/${item.id}`}
-                className="block rounded-lg border p-4 transition-colors hover:bg-muted"
+                className="block px-5 py-4 transition-colors hover:bg-muted/40"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
@@ -98,8 +103,8 @@ export function MyDecisions() {
                         <span
                           className={
                             myApproval.decision === 'approved'
-                              ? 'font-medium text-emerald-600'
-                              : 'font-medium text-red-600'
+                              ? 'font-semibold text-success'
+                              : 'font-semibold text-accent-600'
                           }
                         >
                           {myApproval.decision === 'approved' ? 'You approved' : 'You rejected'}
@@ -126,6 +131,8 @@ export function MyDecisions() {
             Load more
           </Button>
         </div>
+      )}
+        </>
       )}
     </div>
   );

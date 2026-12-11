@@ -10,7 +10,7 @@ import { useDraftAutosave } from '../../hooks/useIndexedDB';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
+import { Card, CardContent } from '../../components/ui/card';
 import type { EventRequest } from '@shared/types';
 
 const EventFormSchema = z.object({
@@ -102,55 +102,56 @@ export function NewEventRequest() {
   });
 
   return (
-    <Card className="mx-auto max-w-2xl">
-      <CardHeader>
-        <CardTitle>New external event request</CardTitle>
-        <CardDescription>
-          You will need approvals from the Student Counsellor, Prof. Laukya, and Prof. Raju.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+    <div className="space-y-6">
+      <header className="max-w-[680px] border-b border-line pb-5">
+        <h1 className="page-title">New event request</h1>
+        <p className="page-sub">
+          External activities need approval from the Student Counsellor, Prof. Laukya, and Prof. Raju.
+        </p>
+      </header>
+      <Card className="max-w-[680px]">
+      <CardContent className="px-5 py-6 sm:px-6">
         {resumeDraft && (
-          <div className="mb-4 rounded-md bg-primary-50 p-3 text-sm text-primary-700 dark:bg-primary-950 dark:text-primary-300">
+          <div className="mb-5 border border-accent-600/25 bg-accent-50 p-3 text-sm text-accent-700">
             Draft restored. Pick up where you left off.
           </div>
         )}
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <div>
-            <label htmlFor="eventName" className="mb-1 block text-sm font-medium">Event name</label>
+            <label htmlFor="eventName" className="label">Event name</label>
             <Input id="eventName" {...register('eventName')} aria-invalid={!!errors.eventName} />
-            {errors.eventName && <p className="mt-1 text-xs text-red-600">{errors.eventName.message}</p>}
+            {errors.eventName && <p className="field-error">{errors.eventName.message}</p>}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="startDate" className="mb-1 block text-sm font-medium">Start date</label>
+              <label htmlFor="startDate" className="label">Start date</label>
               <Input id="startDate" type="date" {...register('startDate')} aria-invalid={!!errors.startDate} />
-              {errors.startDate && <p className="mt-1 text-xs text-red-600">{errors.startDate.message}</p>}
+              {errors.startDate && <p className="field-error">{errors.startDate.message}</p>}
             </div>
             <div>
-              <label htmlFor="endDate" className="mb-1 block text-sm font-medium">End date</label>
+              <label htmlFor="endDate" className="label">End date</label>
               <Input id="endDate" type="date" {...register('endDate')} aria-invalid={!!errors.endDate} />
-              {errors.endDate && <p className="mt-1 text-xs text-red-600">{errors.endDate.message}</p>}
+              {errors.endDate && <p className="field-error">{errors.endDate.message}</p>}
             </div>
           </div>
 
           <div>
-            <label htmlFor="venue" className="mb-1 block text-sm font-medium">Venue / location</label>
+            <label htmlFor="venue" className="label">Venue / location</label>
             <Input id="venue" {...register('venue')} aria-invalid={!!errors.venue} />
-            {errors.venue && <p className="mt-1 text-xs text-red-600">{errors.venue.message}</p>}
+            {errors.venue && <p className="field-error">{errors.venue.message}</p>}
           </div>
 
           <div>
-            <label htmlFor="purpose" className="mb-1 block text-sm font-medium">Purpose</label>
+            <label htmlFor="purpose" className="label">Purpose</label>
             <Textarea id="purpose" rows={2} {...register('purpose')} aria-invalid={!!errors.purpose} />
-            {errors.purpose && <p className="mt-1 text-xs text-red-600">{errors.purpose.message}</p>}
+            {errors.purpose && <p className="field-error">{errors.purpose.message}</p>}
           </div>
 
           <div>
-            <label htmlFor="details" className="mb-1 block text-sm font-medium">Event details</label>
+            <label htmlFor="details" className="label">Event details</label>
             <Textarea id="details" rows={4} {...register('details')} aria-invalid={!!errors.details} />
-            {errors.details && <p className="mt-1 text-xs text-red-600">{errors.details.message}</p>}
+            {errors.details && <p className="field-error">{errors.details.message}</p>}
           </div>
 
           <div className="flex items-center justify-between border-t pt-4">
@@ -163,6 +164,7 @@ export function NewEventRequest() {
           </div>
         </form>
       </CardContent>
-    </Card>
+      </Card>
+    </div>
   );
 }

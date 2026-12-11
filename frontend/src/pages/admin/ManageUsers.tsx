@@ -109,8 +109,11 @@ export function ManageUsers() {
   }
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Manage faculty & accounts</h1>
+    <div className="space-y-6">
+      <header className="border-b border-line pb-5">
+        <h1 className="page-title">Manage faculty & accounts</h1>
+        <p className="page-sub">Issue accounts, set designations, and remove access when needed.</p>
+      </header>
 
       {/* Create faculty */}
       <Card>
@@ -121,24 +124,24 @@ export function ManageUsers() {
         <CardContent className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="faculty-email" className="mb-1 block text-sm font-medium">Email</label>
+              <label htmlFor="faculty-email" className="label">Email</label>
               <Input id="faculty-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="faculty@ciie.edu.in" />
             </div>
             <div>
-              <label htmlFor="faculty-name" className="mb-1 block text-sm font-medium">Full name</label>
+              <label htmlFor="faculty-name" className="label">Full name</label>
               <Input id="faculty-name" value={newName} onChange={(e) => setNewName(e.target.value)} />
             </div>
             <div>
-              <label htmlFor="faculty-dept" className="mb-1 block text-sm font-medium">Department</label>
+              <label htmlFor="faculty-dept" className="label">Department</label>
               <Input id="faculty-dept" value={newDept} onChange={(e) => setNewDept(e.target.value)} />
             </div>
             <div>
-              <label htmlFor="faculty- designation" className="mb-1 block text-sm font-medium">Designation</label>
+              <label htmlFor="faculty- designation" className="label">Designation</label>
               <select
                 id="faculty-designation"
                 value={newDesignation}
                 onChange={(e) => setNewDesignation(e.target.value as FacultyDesignation)}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                className="h-9 w-full rounded-md border border-line bg-card px-3 text-sm"
               >
                 {DESIGNATIONS.map((d) => (
                   <option key={d.value} value={d.value}>{d.label}</option>
@@ -169,7 +172,7 @@ export function ManageUsers() {
           {isLoading ? (
             <SkeletonList count={3} />
           ) : isError ? (
-            <p className="text-sm text-red-600">
+            <p className="text-sm text-danger">
               Could not load users. <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>Retry</Button>
             </p>
           ) : (

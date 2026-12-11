@@ -77,7 +77,7 @@ export function RequestDetailPage() {
     return (
       <Card>
         <CardContent className="py-8 text-center">
-          <p className="text-sm text-red-600">{(error as Error)?.message || 'Could not load this request.'}</p>
+          <p className="text-sm text-danger">{(error as Error)?.message || 'Could not load this request.'}</p>
           <Button variant="outline" size="sm" className="mt-3" onClick={() => window.location.reload()}>
             Retry
           </Button>
@@ -97,7 +97,7 @@ export function RequestDetailPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">
+          <h1 className="page-title text-2xl">
             {isEvent ? 'Event request' : 'Medical leave request'}
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -171,7 +171,7 @@ export function RequestDetailPage() {
           {(r.documents || [])
             .filter((d) => !d.deleted_at)
             .map((doc) => (
-              <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+              <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 border border-line bg-card p-3">
                 <div>
                   <p className="text-sm font-medium">{doc.original_filename || doc.mime}</p>
                   <p className="text-xs text-muted-foreground">
@@ -190,7 +190,7 @@ export function RequestDetailPage() {
 
           {canUploadProof && (
             <div className="border-t pt-3">
-              <label htmlFor="proof-upload" className="mb-1 block text-sm font-medium">
+              <label htmlFor="proof-upload" className="label">
                 Upload participation proof
               </label>
               <input
@@ -215,7 +215,7 @@ export function RequestDetailPage() {
       </Card>
 
       {canWithdraw && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950">
+        <div className="border border-accent-600/30 bg-accent-50 p-4">
           <p className="text-sm">Still Pending? You can withdraw this request.</p>
           <Button variant="destructive" size="sm" className="mt-2" onClick={handleWithdraw}>
             Withdraw request
@@ -224,7 +224,7 @@ export function RequestDetailPage() {
       )}
 
       <div className="text-right">
-        <Link to="/history" className="text-sm text-primary-600 hover:underline">
+        <Link to="/history" className="text-sm text-accent-600 hover:underline">
           ← Back to history
         </Link>
       </div>

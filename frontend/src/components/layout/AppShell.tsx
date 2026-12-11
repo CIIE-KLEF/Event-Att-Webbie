@@ -1,56 +1,63 @@
 import { Outlet, NavLink } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { Button } from '../ui/button';
 import { OfflineBanner } from '../common/OfflineBanner';
 import { SessionWarning } from '../common/SessionWarning';
 import { cn } from '../../lib/utils';
 
-const navLinks: Array<{ to: string; label: string; role: 'student' | 'faculty' | 'admin' }> = [
+const navLinks: Array<{ to: string; label: string; short?: string; role: 'student' | 'faculty' | 'admin' }> = [
   { to: '/dashboard', label: 'Dashboard', role: 'student' },
-  { to: '/new-event', label: 'New Event Request', role: 'student' },
-  { to: '/new-medical', label: 'New Medical Leave', role: 'student' },
+  { to: '/new-event', label: 'New event request', short: 'Event', role: 'student' },
+  { to: '/new-medical', label: 'Medical leave', short: 'Leave', role: 'student' },
   { to: '/history', label: 'History', role: 'student' },
 
-  { to: '/faculty/queue', label: 'Review Queue', role: 'faculty' },
-  { to: '/faculty/decided', label: 'My Decisions', role: 'faculty' },
+  { to: '/faculty/queue', label: 'Review queue', short: 'Queue', role: 'faculty' },
+  { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', role: 'faculty' },
 
-  { to: '/admin/users', label: 'Manage Faculty', role: 'admin' },
-  { to: '/admin/requests', label: 'All Requests', role: 'admin' },
-  { to: '/admin/audit', label: 'Audit Log', role: 'admin' }
+  { to: '/admin/users', label: 'People', role: 'admin' },
+  { to: '/admin/requests', label: 'All requests', short: 'Requests', role: 'admin' },
+  { to: '/admin/audit', label: 'Audit log', short: 'Audit', role: 'admin' }
 ];
+
+const roleLabel: Record<string, string> = {
+  student: 'Student',
+  faculty: 'Faculty',
+  admin: 'Administration'
+};
 
 export function AppShell() {
   const { profile, logout } = useAuth();
   if (!profile) return null;
-  const links = navLinks.filter((l) => l.role === profile.role || (l.to === '/dashboard'));
+
+  const links = navLinks.filter((l) => l.role === profile.role);
+  const roleName = roleLabel[profile.role] || profile.role;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background text-foreground">
       <OfflineBanner />
       <SessionWarning onLogout={logout} />
 
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r bg-background p-4 md:block">
-        <div className="mb-6 flex items-center gap-2">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-600 font-bold text-white">
-            C
-          </span>
+      {/* Desktop rail */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[248px] flex-col bg-primary-700 px-4 py-6 text-white md:flex">
+        <div className="flex items-center gap-3 px-2">
+          <span className="seal h-10 w-10 text-lg">C</span>
           <div>
-            <p className="text-sm font-semibold leading-none">CIIE Portal</p>
-            <p className="mt-1 text-xs text-muted-foreground">{profile.role.toUpperCase()}</p>
+            <p className="font-display text-lg leading-none tracking-tight">CIIE Portal</p>
+            <p className="mt-1.5 text-[11px] text-white/50">KLE Technological University</p>
           </div>
         </div>
-        <nav aria-label="Primary navigation" className="space-y-1">
+
+        <p className="mb-2 mt-9 px-2 text-[11px] font-semibold text-white/40">{roleName}</p>
+        <nav aria-label="Primary navigation" className="flex flex-col gap-0.5">
           {links.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
               className={({ isActive }) =>
                 cn(
-                  'block rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                  'relative border-l-2 py-2 pl-3 pr-2 text-[13.5px] font-medium transition-colors',
                   isActive
-                    ? 'bg-primary-600 text-white'
-                    : 'text-foreground hover:bg-muted'
+                    ? 'border-accent-500 bg-white/[0.07] text-white'
+                    : 'border-transparent text-white/60 hover:border-white/25 hover:text-white'
                 )
               }
             >
@@ -58,19 +65,51 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto border-t pt-4">
-          <p className="text-sm font-medium">{profile.name}</p>
-          <p className="text-xs text-muted-foreground">{profile.dept}</p>
-          <Button variant="ghost" size="sm" className="mt-2 w-full" onClick={logout}>
-            Log out
-          </Button>
+
+        <div className="mt-auto border-t border-white/10 pt-4">
+          <p className="px-2 text-[13px] font-semibold text-white/90">{profile.name}</p>
+          <p className="mt-0.5 px-2 text-[11.5px] text-white/45">{profile.dept}</p>
+          <button
+            type="button"
+            onClick={logout}
+            className="mt-3 w-full border border-white/15 px-3 py-2 text-left text-[12.5px] font-medium text-white/70 transition-colors hover:border-white/30 hover:text-white"
+          >
+            Sign out
+          </button>
         </div>
       </aside>
 
-      {/* Mobile bottom bar */}
+      {/* Mobile header */}
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-card px-4 py-3 md:hidden">
+        <div className="flex items-center gap-2.5">
+          <span className="seal h-8 w-8 text-sm">C</span>
+          <div>
+            <p className="font-display text-[15px] leading-none tracking-tight">CIIE Portal</p>
+            <p className="mt-1 text-[10.5px] text-muted-foreground">{roleName}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={logout}
+          className="text-[12.5px] font-medium text-muted-foreground underline decoration-line underline-offset-4"
+        >
+          Sign out
+        </button>
+      </header>
+
+      <main className="px-4 pb-24 pt-6 sm:px-8 md:ml-[248px] md:pb-14 md:pt-10">
+        <div className="mx-auto w-full max-w-[880px]">
+          <Outlet />
+        </div>
+      </main>
+
+      {/* Mobile bottom nav */}
       <nav
         aria-label="Primary navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t bg-background md:hidden"
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-card md:hidden',
+          links.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+        )}
       >
         {links.slice(0, 4).map((link) => (
           <NavLink
@@ -78,22 +117,17 @@ export function AppShell() {
             to={link.to}
             className={({ isActive }) =>
               cn(
-                'flex flex-col items-center gap-1 py-2 text-xs',
-                isActive ? 'text-primary-600 font-semibold' : 'text-muted-foreground'
+                'border-t-2 py-2.5 text-center text-[11.5px] font-medium leading-tight transition-colors',
+                isActive
+                  ? 'border-accent-500 bg-accent-50/60 text-accent-600'
+                  : 'border-transparent text-muted-foreground'
               )
             }
           >
-            {link.label}
+            {link.short || link.label}
           </NavLink>
         ))}
       </nav>
-
-      {/* Main content */}
-      <main className="px-4 pb-20 pt-4 md:ml-60 md:pb-4 md:pt-6">
-        <div className="mx-auto max-w-4xl">
-          <Outlet />
-        </div>
-      </main>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { useDraftAutosave } from '../../hooks/useIndexedDB';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
+import { Card, CardContent } from '../../components/ui/card';
 
 const MedicalFormSchema = z.object({
   leaveStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -125,36 +125,38 @@ export function NewMedicalLeave() {
   });
 
   return (
-    <Card className="mx-auto max-w-2xl">
-      <CardHeader>
-        <CardTitle>New medical leave request</CardTitle>
-        <CardDescription>
-          Any one of the Student Counsellor, Prof. Raju, or Dr. Suresh can decide your request.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+    <div className="space-y-6">
+      <header className="max-w-[680px] border-b border-line pb-5">
+        <h1 className="page-title">Medical leave</h1>
+        <p className="page-sub">
+          Any one of the Student Counsellor, Prof. Raju, or Dr. Suresh can decide your request. Attach
+          one PDF as proof.
+        </p>
+      </header>
+      <Card className="max-w-[680px]">
+      <CardContent className="px-5 py-6 sm:px-6">
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="leaveStart" className="mb-1 block text-sm font-medium">Leave start date</label>
+              <label htmlFor="leaveStart" className="label">Leave start date</label>
               <Input id="leaveStart" type="date" {...register('leaveStart')} aria-invalid={!!errors.leaveStart} />
-              {errors.leaveStart && <p className="mt-1 text-xs text-red-600">{errors.leaveStart.message}</p>}
+              {errors.leaveStart && <p className="field-error">{errors.leaveStart.message}</p>}
             </div>
             <div>
-              <label htmlFor="leaveEnd" className="mb-1 block text-sm font-medium">Leave end date</label>
+              <label htmlFor="leaveEnd" className="label">Leave end date</label>
               <Input id="leaveEnd" type="date" {...register('leaveEnd')} aria-invalid={!!errors.leaveEnd} />
-              {errors.leaveEnd && <p className="mt-1 text-xs text-red-600">{errors.leaveEnd.message}</p>}
+              {errors.leaveEnd && <p className="field-error">{errors.leaveEnd.message}</p>}
             </div>
           </div>
 
           <div>
-            <label htmlFor="reason" className="mb-1 block text-sm font-medium">Reason for leave</label>
+            <label htmlFor="reason" className="label">Reason for leave</label>
             <Textarea id="reason" rows={3} {...register('reason')} aria-invalid={!!errors.reason} />
-            {errors.reason && <p className="mt-1 text-xs text-red-600">{errors.reason.message}</p>}
+            {errors.reason && <p className="field-error">{errors.reason.message}</p>}
           </div>
 
           <div>
-            <label htmlFor="medicalFile" className="mb-1 block text-sm font-medium">Medical proof (PDF, max 5 MB)</label>
+            <label htmlFor="medicalFile" className="label">Medical proof (PDF, max 5 MB)</label>
             <Input
               id="medicalFile"
               type="file"
@@ -179,6 +181,7 @@ export function NewMedicalLeave() {
           </div>
         </form>
       </CardContent>
-    </Card>
+      </Card>
+    </div>
   );
 }

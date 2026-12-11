@@ -3,20 +3,21 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:opacity-50 disabled:pointer-events-none',
+  'inline-flex select-none items-center justify-center gap-2 rounded-md text-[13.5px] font-semibold tracking-[0.01em] transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45',
   {
     variants: {
       variant: {
-        primary: 'bg-primary-600 text-white hover:bg-primary-700',
-        secondary: 'bg-muted text-foreground hover:bg-muted/80',
-        outline: 'border bg-background hover:bg-muted',
-        ghost: 'hover:bg-muted',
-        destructive: 'bg-red-600 text-white hover:bg-red-700'
+        primary:
+          'bg-primary-700 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:bg-primary-600 active:bg-primary-900',
+        secondary: 'bg-muted text-foreground hover:bg-muted/70',
+        outline: 'border border-line bg-card text-foreground hover:border-foreground/25 hover:bg-muted/50',
+        ghost: 'text-foreground hover:bg-muted/70',
+        destructive: 'bg-accent-600 text-white hover:bg-accent-700 active:bg-accent-700'
       },
       size: {
-        sm: 'h-8 px-3',
+        sm: 'h-8 px-3 text-[12.5px]',
         md: 'h-10 px-4',
-        lg: 'h-11 px-5 text-base'
+        lg: 'h-11 px-5 text-sm'
       }
     },
     defaultVariants: {
