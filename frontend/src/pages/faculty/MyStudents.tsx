@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { request, ApiRequestError } from '../../lib/api';
+import { DownloadExcel } from '../../components/common/DownloadExcel';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
@@ -91,6 +92,9 @@ export function MyStudents() {
         <p className="page-sub">
           Students allocated to you for counselling. Counts and lists come from the live student records.
         </p>
+        <div className="mt-4">
+          <DownloadExcel endpoint="/api/faculty/report/students" label="Download my students (Excel)" filename="my_students" sheetName="Students" />
+        </div>
       </header>
 
       <div className="grid grid-cols-2 border border-line bg-card sm:grid-cols-4">

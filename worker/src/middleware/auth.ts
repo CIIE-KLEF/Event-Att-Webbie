@@ -34,9 +34,8 @@ async function readCount(env: Env, key: string): Promise<number> {
 }
 
 export async function checkLoginLock(env: Env, email: string, ip: string): Promise<{ locked: boolean }> {
-  const locked =
-    (await readCount(env, emailKey(email))) >= MAX_FAILS_PER_EMAIL ||
-    (await readCount(env, ipKey(ip))) >= MAX_FAILS_PER_IP;
+  const [byEmail, byIp] = await Promise.all([readCount(env, emailKey(email)), readCount(env, ipKey(ip))]);
+  const locked = byEmail >= MAX_FAILS_PER_EMAIL || byIp >= MAX_FAILS_PER_IP;
   return { locked };
 }
 

@@ -87,8 +87,13 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
     return errorResponse(c, 401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
   }
 
-  await resetLoginFailures(c.env, body.email);
-  await logAudit(c.env, data.user.id, 'LOGIN_SUCCESS', 'auth', data.user.id, null, { ip_hash: ip });
+  // Bookkeeping does not need to delay the user.
+  c.executionCtx.waitUntil(
+    Promise.all([
+      resetLoginFailures(c.env, body.email),
+      logAudit(c.env, data.user.id, 'LOGIN_SUCCESS', 'auth', data.user.id, null, { ip_hash: ip })
+    ])
+  );
 
   const supabaseAdmin = getSupabase(c.env);
   const { data: profile } = await supabaseAdmin

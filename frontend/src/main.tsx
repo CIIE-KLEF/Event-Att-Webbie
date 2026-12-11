@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import App from './App';
+import { AuthProvider } from './hooks/AuthProvider';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -26,7 +27,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <AuthProvider>
+          <App />
+        </AuthProvider>
         <Toaster richColors position="top-right" theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'} />
       </BrowserRouter>
     </QueryClientProvider>

@@ -22,11 +22,18 @@ export async function listFaculty(env: Env): Promise<FacultyLite[]> {
   return (data || []) as FacultyLite[];
 }
 
-/** Active approval steps for a request type, with the faculty who holds each step. */
+/** The default first step: the student's own counsellor, for every request. */
+export const COUNSELLOR_STEP_KEY = 'student_counsellor';
+
+/**
+ * Active approval steps for a request type, with the faculty who holds each step.
+ * counsellorId fills the counsellor step for one student's request.
+ */
 export async function getResolvedSteps(
   env: Env,
   requestType: RequestType,
-  faculty?: FacultyLite[]
+  faculty?: FacultyLite[],
+  counsellorId?: string | null
 ): Promise<ResolvedApproverStep[]> {
   const supabase = getSupabase(env);
   const { data: steps } = await supabase
@@ -46,6 +53,8 @@ export async function getResolvedSteps(
     if (key.startsWith('faculty:')) {
       const id = key.slice('faculty:'.length);
       holder = people.find((p) => p.id === id);
+    } else if (key === COUNSELLOR_STEP_KEY && counsellorId) {
+      holder = people.find((p) => p.id === counsellorId);
     }
     const shownName = holder?.display_name?.trim() || holder?.name || step.call_sign;
     return {
@@ -63,9 +72,10 @@ export async function resolveApproverKey(
   env: Env,
   profile: Profile,
   requestType: RequestType,
-  requestedKey?: string | null
+  requestedKey?: string | null,
+  counsellorId?: string | null
 ): Promise<string | null> {
-  const steps = await getResolvedSteps(env, requestType);
+  const steps = await getResolvedSteps(env, requestType, undefined, counsellorId);
   if (steps.length === 0) return null;
 
   const isAdmin = profile.role === 'admin';

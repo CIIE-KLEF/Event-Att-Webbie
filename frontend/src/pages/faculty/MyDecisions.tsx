@@ -8,6 +8,7 @@ import { SkeletonList } from '../../components/common/Skeleton';
 import { Button } from '../../components/ui/button';
 import { formatDateTime } from '../../lib/utils';
 import type { RequestStatus } from '@shared/types';
+import { DownloadExcel } from '../../components/common/DownloadExcel';
 
 interface DecidedItem {
   id: string;
@@ -57,6 +58,9 @@ export function MyDecisions() {
       <header className="border-b border-line pb-5">
         <h1 className="page-title">My decisions</h1>
         <p className="page-sub">Every request you have approved or rejected, with your comments.</p>
+        <div className="mt-4">
+          <DownloadExcel endpoint="/api/faculty/report/approvals" label="Download my decisions (Excel)" filename="my_decisions" sheetName="Decisions" />
+        </div>
       </header>
 
       {isLoading ? (

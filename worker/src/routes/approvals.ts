@@ -65,12 +65,19 @@ approvals.post(
       return c.json(idemp.responseBody, idemp.statusCode as 200);
     }
 
-    // The approver step comes from the editable hierarchy.
+    // The approver step comes from the editable hierarchy. The first step is
+    // the student's own counsellor, so look up that counsellor first.
+    const requestTable = body.requestType === 'event' ? 'event_requests' : 'medical_requests';
+    const { data: reqRow } = await supabase.from(requestTable).select('student_id').eq('id', body.requestId).maybeSingle();
+    const { data: owner } = reqRow
+      ? await supabase.from('profiles').select('counsellor_id').eq('id', reqRow.student_id).maybeSingle()
+      : { data: null };
     const approverKey = await resolveApproverKey(
       c.env,
       profile,
       body.requestType,
-      body.approverKey || null
+      body.approverKey || null,
+      owner?.counsellor_id || null
     );
 
     if (!approverKey) {
@@ -151,12 +158,21 @@ approvals.post(
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
 
-    // Check authorization: holders of the first event step (Student Counsellor) or Admin
-    const steps = await getResolvedSteps(c.env, 'event');
-    const firstStep = steps[0];
-    const isFirstStepHolder = firstStep?.faculty_id === user.id;
-
-    const isAuthorized = profile.role === 'admin' || isFirstStepHolder;
+    // Only the student's own counsellor (first step) or an admin may complete it.
+    let isAuthorized = profile.role === 'admin';
+    if (!isAuthorized) {
+      const { data: reqRow } = await supabase
+        .from('event_requests')
+        .select('student_id')
+        .eq('id', body.requestId)
+        .is('deleted_at', null)
+        .maybeSingle();
+      const { data: owner } = reqRow
+        ? await supabase.from('profiles').select('counsellor_id').eq('id', reqRow.student_id).maybeSingle()
+        : { data: null };
+      const steps = await getResolvedSteps(c.env, 'event', undefined, owner?.counsellor_id);
+      isAuthorized = steps[0]?.faculty_id === user.id;
+    }
 
     if (!isAuthorized) {
       return errorResponse(

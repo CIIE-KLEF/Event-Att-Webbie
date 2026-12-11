@@ -6,6 +6,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import { logAudit } from '../services/audit';
 import { historyCount } from '../services/removal';
+import { studentRows, approvalRows } from '../services/reports';
 import type { Env } from '../config';
 
 const faculty = new Hono<{ Bindings: Env }>();
@@ -158,6 +159,20 @@ faculty.delete('/students/:id', requireAuth, requireRole('faculty', 'admin'), as
   }
   await logAudit(c.env, user.id, 'REMOVE_STUDENT', 'profiles', id, { name: student.name, email: student.email }, null, c.req.header('CF-Connecting-IP') || '');
   return c.json({ success: true });
+});
+
+// Counsellors download their own students; approvers download their own decisions.
+faculty.get('/report/:kind', requireAuth, requireRole('faculty', 'admin'), async (c) => {
+  const user = c.get('authUser');
+  const kind = c.req.param('kind');
+  const rows = kind === 'students'
+    ? await studentRows(c.env, user.id)
+    : kind === 'approvals'
+      ? await approvalRows(c.env, user.id)
+      : null;
+  if (!rows) return errorResponse(c, 400, 'INVALID_REPORT', 'Unknown report. Use students or approvals.');
+  c.executionCtx.waitUntil(logAudit(c.env, user.id, 'REPORT_DOWNLOAD', 'reports', kind, null, { rows: rows.length }));
+  return c.json({ rows });
 });
 
 export default faculty;

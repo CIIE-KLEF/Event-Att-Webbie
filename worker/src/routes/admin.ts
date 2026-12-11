@@ -15,6 +15,7 @@ import { errorResponse, mapSupabaseError } from '../utils/response';
 import { listFaculty } from '../services/approvals';
 import { encryptSecret, decryptSecret } from '../services/secrets';
 import { historyCount } from '../services/removal';
+import { studentRows, approvalRows } from '../services/reports';
 import { sha256Hex } from '../services/mfa';
 import type { Env } from '../config';
 
@@ -266,6 +267,15 @@ admin.get(
     });
   }
 );
+
+// Excel-ready report rows. The browser builds the .xlsx file.
+admin.get('/report/:kind', requireAuth, requireRole('admin'), async (c) => {
+  const kind = c.req.param('kind');
+  const rows = kind === 'students' ? await studentRows(c.env) : kind === 'approvals' ? await approvalRows(c.env) : null;
+  if (!rows) return errorResponse(c, 400, 'INVALID_REPORT', 'Unknown report. Use students or approvals.');
+  c.executionCtx.waitUntil(logAudit(c.env, c.get('authUser').id, 'REPORT_DOWNLOAD', 'reports', kind, null, { rows: rows.length }));
+  return c.json({ rows });
+});
 
 // Admin CSV Export (streaming)
 admin.get(

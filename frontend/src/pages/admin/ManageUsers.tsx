@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { request, ApiRequestError } from '../../lib/api';
+import { DownloadExcel } from '../../components/common/DownloadExcel';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
@@ -260,6 +261,10 @@ export function ManageUsers() {
         <p className="page-sub">
           Every account detail is editable here: role, designation, contact, team, counsellor and password.
         </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <DownloadExcel endpoint="/api/admin/report/students" label="Download students (Excel)" filename="students" sheetName="Students" />
+          <DownloadExcel endpoint="/api/admin/report/approvals" label="Download approvals (Excel)" filename="approvals" sheetName="Approvals" />
+        </div>
       </header>
 
       <Card>
