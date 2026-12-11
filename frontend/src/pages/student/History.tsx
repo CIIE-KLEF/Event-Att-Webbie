@@ -29,7 +29,7 @@ export function HistoryPage() {
       if (pageParam) qs.set('cursor', pageParam);
       if (statusFilter) qs.set('status', statusFilter);
       const res = await request<{ data: HistoryItem[]; nextCursor: string | null; hasMore: boolean }>(
-        `/api/requests/${qs.toString() ? `?${qs}` : ''}`
+        `/api/requests${qs.toString() ? `?${qs}` : ''}`
       );
       return res;
     },

@@ -35,7 +35,7 @@ export function MyDecisions() {
       qs.set('limit', '50');
       if (pageParam) qs.set('cursor', pageParam);
       const res = await request<{ data: DecidedItem[]; nextCursor: string | null; hasMore: boolean }>(
-        `/api/requests/${qs.toString() ? `?${qs}` : ''}`
+        `/api/requests${qs.toString() ? `?${qs}` : ''}`
       );
       const designation = profile?.faculty_designation;
       return {

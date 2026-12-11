@@ -26,7 +26,7 @@ export function AuditLog() {
       qs.set('limit', '50');
       if (pageParam) qs.set('cursor', pageParam);
       return request<{ data: AuditItem[]; nextCursor: string | null; hasMore: boolean }>(
-        `/api/admin/audit-logs/${qs.toString() ? `?${qs}` : ''}`
+        `/api/admin/audit-logs${qs.toString() ? `?${qs}` : ''}`
       );
     },
     initialPageParam: undefined as string | undefined,

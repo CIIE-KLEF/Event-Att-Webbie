@@ -41,7 +41,7 @@ export function ManageUsers() {
       if (pageParam) qs.set('cursor', pageParam);
       if (search) qs.set('search', search);
       return request<{ data: UserItem[]; nextCursor: string | null; hasMore: boolean }>(
-        `/api/admin/users/${qs.toString() ? `?${qs}` : ''}`
+        `/api/admin/users${qs.toString() ? `?${qs}` : ''}`
       );
     },
     initialPageParam: undefined as string | undefined,

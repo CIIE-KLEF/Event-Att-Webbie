@@ -43,7 +43,7 @@ export function AllRequests() {
       if (statusFilter) qs.set('status', statusFilter);
       if (search) qs.set('search', search);
       return request<{ data: AdminRequestItem[]; nextCursor: string | null; hasMore: boolean }>(
-        `/api/requests/${qs.toString() ? `?${qs}` : ''}`
+        `/api/requests${qs.toString() ? `?${qs}` : ''}`
       );
     },
     initialPageParam: undefined as string | undefined,
