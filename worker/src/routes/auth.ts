@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { LoginSchema, PasswordResetRequestSchema, StudentRegisterSchema, PasswordUpdateSchema } from '@cii/shared';
-import { getSupabase } from '../services/db';
+import { getSupabase, createAuthClient } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
 import { errorResponse, requestId } from '../utils/response';
@@ -45,7 +45,7 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
     return errorResponse(c, 400, 'CAPTCHA_FAILED', 'Bot verification failed. Please try again.');
   }
 
-  const supabase = getSupabase(c.env);
+  const supabase = createAuthClient(c.env);
   const { data, error } = await supabase.auth.signInWithPassword({
     email: body.email,
     password: body.password
@@ -73,7 +73,7 @@ auth.post('/refresh', async (c) => {
   if (!body?.refreshToken) {
     return errorResponse(c, 400, 'INVALID_PAYLOAD', 'refreshToken is required.');
   }
-  const supabase = getSupabase(c.env);
+  const supabase = createAuthClient(c.env);
   const { data, error } = await supabase.auth.refreshSession({ refresh_token: body.refreshToken });
   if (error || !data.session) {
     return errorResponse(c, 401, 'REFRESH_FAILED', 'Session refresh failed. Please log in again.');

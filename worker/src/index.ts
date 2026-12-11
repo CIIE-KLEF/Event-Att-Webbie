@@ -19,10 +19,17 @@ app.use(secureHeaders());
 app.get('/api/health', async (c) => {
   const supabase = getSupabase(c.env);
   const { error } = await supabase.from('profiles').select('id').limit(1);
-  const r2list = await c.env.R2_BUCKET.list({ limit: 1 });
+  let r2 = 'not_configured';
+  if (c.env.R2_BUCKET) {
+    try {
+      await c.env.R2_BUCKET.list({ limit: 1 });
+      r2 = 'ok';
+    } catch {
+      r2 = 'down';
+    }
+  }
   const db = error ? 'down' : 'ok';
-  const r2 = r2list.objects ? 'ok' : 'ok';
-  const healthy = db === 'ok' && r2 === 'ok';
+  const healthy = db === 'ok' && (r2 === 'ok' || r2 === 'not_configured');
   return c.json(
     { status: healthy ? 'ok' : 'degraded', checks: { database: db, r2: r2 }, timestamp: new Date().toISOString() },
     healthy ? 200 : 503

@@ -15,14 +15,18 @@ health.get('/', async (c) => {
     checks.database = 'down';
   }
 
-  try {
-    const list = await c.env.R2_BUCKET.list({ limit: 1 });
-    checks.r2 = list.objects ? 'ok' : 'ok';
-  } catch {
-    checks.r2 = 'down';
+  if (c.env.R2_BUCKET) {
+    try {
+      await c.env.R2_BUCKET.list({ limit: 1 });
+      checks.r2 = 'ok';
+    } catch {
+      checks.r2 = 'down';
+    }
+  } else {
+    checks.r2 = 'not_configured';
   }
 
-  const healthy = checks.database === 'ok' && checks.r2 === 'ok';
+  const healthy = checks.database === 'ok' && (checks.r2 === 'ok' || checks.r2 === 'not_configured');
   return c.json(
     { status: healthy ? 'ok' : 'degraded', checks, timestamp: new Date().toISOString(), requestId: c.get('requestId') },
     healthy ? 200 : 503

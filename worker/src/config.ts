@@ -30,7 +30,7 @@ export interface Env {
   ENVIRONMENT?: string;
 
   // Bindings
-  R2_BUCKET: R2Bucket;
+  R2_BUCKET?: R2Bucket;
   RATE_LIMITS: KVNamespace;
 }
 

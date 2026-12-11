@@ -64,6 +64,7 @@ export const requireAuth: MiddlewareHandler<{ Bindings: Env }> = async (c, next)
     .single();
 
   if (profileErr || !profile) {
+    console.error('[auth] profile lookup failed', profileErr?.code, profileErr?.message, user.sub);
     return errorResponse(c, 403, 'NO_PROFILE', 'No active profile found for this account.');
   }
 

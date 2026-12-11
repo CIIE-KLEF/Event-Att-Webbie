@@ -33,6 +33,15 @@ documents.post(
     const user = c.get('authUser');
     const supabase = getSupabase(c.env);
 
+    if (!c.env.R2_BUCKET) {
+      return errorResponse(
+        c,
+        503,
+        'STORAGE_NOT_CONFIGURED',
+        'Document storage is not configured yet. Please contact an administrator.'
+      );
+    }
+
     const form = await c.req.parseBody();
     const file = form['file'];
     const category = form['category'] as DocumentCategory | undefined;
@@ -207,6 +216,10 @@ documents.get('/download/:id', requireAuth, async (c) => {
   const profile = c.get('profile');
   const docId = c.req.param('id');
   const supabase = getSupabase(c.env);
+
+  if (!c.env.R2_BUCKET) {
+    return errorResponse(c, 503, 'STORAGE_NOT_CONFIGURED', 'Document storage is not configured yet.');
+  }
 
   const { data: docRecord, error: docErr } = await supabase
     .from('documents')
