@@ -9,21 +9,18 @@ kv_namespaces = [
   { binding = "RATE_LIMITS", id = "c367fb6ed73a4e8aa47f4397c49dde7c" }
 ]
 
-# R2 bucket for private documents.
-# R2 must be enabled on the account first (Dashboard -> R2 -> Enable).
-# Create the bucket with: npx wrangler r2 bucket create ciie-private-documents
-# Then remove the comment markers below and run `npx wrangler deploy` again.
-# [[r2_buckets]]
-# binding = "R2_BUCKET"
-# bucket_name = "ciie-private-documents"
+# Private document storage.
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "ciie-private-documents"
 
 [vars]
 ENVIRONMENT = "production"
 FEATURE_EMAIL_NOTIFICATIONS = "false"
 FEATURE_MALWARE_SCANNER = "false"
 FEATURE_SINGLE_REJECTION_REJECTS = "true"
-ALLOWED_SELF_SIGNUP_DOMAIN = "student.ciie.edu.in"
-FEATURE_STUDENT_SELF_SIGNUP = "false"
+ALLOWED_SELF_SIGNUP_DOMAIN = "ciie.edu.in"
+FEATURE_STUDENT_SELF_SIGNUP = "true"
 CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174,https://ciie-portal.pages.dev"
 APP_URL = "https://ciie-portal.pages.dev"
 

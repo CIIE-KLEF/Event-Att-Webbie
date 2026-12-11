@@ -9,6 +9,7 @@ import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { getResolvedSteps } from '../services/approvals';
 import { errorResponse, requestId, mapSupabaseError } from '../utils/response';
 import type { Env } from '../config';
 
@@ -231,6 +232,16 @@ requests.post(
         venue: body.venue,
         purpose: body.purpose,
         details: body.details,
+        requester_name: body.requesterName,
+        requester_id: body.requesterId,
+        requester_phone: body.requesterPhone,
+        requester_year: body.requesterYear,
+        team_name: body.teamName,
+        team_leader_name: body.teamLeaderName,
+        team_leader_id: body.teamLeaderId,
+        team_leader_phone: body.teamLeaderPhone,
+        team_leader_year: body.teamLeaderYear,
+        members: body.members,
         status: 'Pending',
         version: 1
       })
@@ -285,6 +296,10 @@ requests.post(
         leave_start: body.leaveStart,
         leave_end: body.leaveEnd,
         reason: body.reason,
+        patient_name: body.patientName,
+        patient_id: body.patientId,
+        patient_phone: body.patientPhone,
+        patient_year: body.patientYear,
         status: 'Pending',
         version: 1
       })
@@ -329,7 +344,7 @@ requests.get('/:type/:id', requireAuth, async (c) => {
   const table = type === 'event' ? 'event_requests' : 'medical_requests';
   const { data: requestRecord, error: reqErr } = await supabase
     .from(table)
-    .select('*, profiles!student_id(name, dept)')
+    .select('*, profiles!student_id(name, dept, student_id, year, phone, email, display_name, counsellor_id)')
     .eq('id', id)
     .is('deleted_at', null)
     .single();
@@ -371,6 +386,36 @@ requests.get('/:type/:id', requireAuth, async (c) => {
     .eq('request_id', id)
     .is('deleted_at', null);
 
+  // Approver names and call signs that students see on the timeline.
+  const approvers = await getResolvedSteps(c.env, type);
+
+  // The counsellor assigned to this student.
+  let counsellor: { id: string; name: string; call_sign: string; email: string | null } | null = null;
+  const studentProfile = requestRecord.profiles as
+    | { counsellor_id?: string | null; name?: string; dept?: string }
+    | null;
+  if (studentProfile?.counsellor_id) {
+    const { data: c } = await supabase
+      .from('profiles')
+      .select('id, name, display_name, email')
+      .eq('id', studentProfile.counsellor_id)
+      .single();
+    if (c) {
+      counsellor = { id: c.id, name: c.name, call_sign: c.display_name || c.name, email: c.email };
+    }
+  }
+  if (!counsellor) {
+    const { data: c } = await supabase
+      .from('profiles')
+      .select('id, name, display_name, email')
+      .eq('faculty_designation', 'student_counsellor')
+      .eq('status', 'active')
+      .limit(1);
+    if (c?.[0]) {
+      counsellor = { id: c[0].id, name: c[0].name, call_sign: c[0].display_name || c[0].name, email: c[0].email };
+    }
+  }
+
   return c.json({
     request: {
       ...requestRecord,
@@ -379,7 +424,9 @@ requests.get('/:type/:id', requireAuth, async (c) => {
       student_dept: requestRecord.profiles?.dept,
       approvals,
       documents: docsData || []
-    }
+    },
+    approvers,
+    counsellor
   });
 });
 

@@ -7,6 +7,7 @@ import requests from './routes/requests';
 import approvals from './routes/approvals';
 import documents from './routes/documents';
 import admin from './routes/admin';
+import profileRoutes from './routes/profile';
 import { requireAuth } from './middleware/auth';
 import { getSupabase } from './services/db';
 import type { Env } from './config';
@@ -44,6 +45,7 @@ protectedRoutes.route('/requests', requests);
 protectedRoutes.route('/approvals', approvals);
 protectedRoutes.route('/documents', documents);
 protectedRoutes.route('/admin', admin);
+protectedRoutes.route('/profile', profileRoutes);
 
 app.route('/api', protectedRoutes);
 

@@ -5,6 +5,8 @@ import { useAuth } from './hooks/useAuth';
 import { AppShell } from './components/layout/AppShell';
 import { Skeleton } from './components/common/Skeleton';
 import { LoginPage } from './pages/Login';
+import { SignupPage } from './pages/Signup';
+import { ProfilePage } from './pages/Profile';
 import { ForgotPasswordPage } from './pages/ResetPassword';
 import { ErrorPage } from './pages/ErrorPage';
 import { StudentDashboard } from './pages/student/Dashboard';
@@ -16,6 +18,8 @@ import { ReviewQueue } from './pages/faculty/ReviewQueue';
 import { MyDecisions } from './pages/faculty/MyDecisions';
 import { ManageUsers } from './pages/admin/ManageUsers';
 import { AllRequests } from './pages/admin/AllRequests';
+import { ImportStudents } from './pages/admin/ImportStudents';
+import { ApprovalSetup } from './pages/admin/ApprovalSetup';
 
 // Lazy-load audit log to keep initial bundle small
 const LazyAuditLog = lazy(() => import('./pages/admin/AuditLog').then((m) => ({ default: m.AuditLog })));
@@ -80,7 +84,19 @@ export default function App() {
     >
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+
+        {/* Any signed-in role */}
+        <Route
+          element={
+            <AuthGuard>
+              <AppShell />
+            </AuthGuard>
+          }
+        >
+          <Route path="/profile" element={<PageWrapper><ProfilePage /></PageWrapper>} />
+        </Route>
 
         {/* Student */}
         <Route
@@ -123,6 +139,8 @@ export default function App() {
           <Route path="/admin/users" element={<PageWrapper><ManageUsers /></PageWrapper>} />
           <Route path="/admin/requests" element={<PageWrapper><AllRequests /></PageWrapper>} />
           <Route path="/admin/audit" element={<PageWrapper><LazyAuditLog /></PageWrapper>} />
+          <Route path="/admin/import" element={<PageWrapper><ImportStudents /></PageWrapper>} />
+          <Route path="/admin/settings" element={<PageWrapper><ApprovalSetup /></PageWrapper>} />
           <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
           <Route path="/medical/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
         </Route>

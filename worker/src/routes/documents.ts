@@ -119,7 +119,7 @@ documents.post(
           c,
           400,
           'INVALID_MIME',
-          'Event proof must be a PDF, JPG, or PNG file (max 5 MB).'
+          'Event proof must be a PDF, JPG, or PNG file (max 3 MB).'
         );
       }
       if (!isValidImageMagicBytes(data, file.type) && file.type !== 'application/pdf') {

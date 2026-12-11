@@ -7,7 +7,8 @@ import { notifyRequestDecision } from '../services/notification';
 import { rateLimit } from '../middleware/rateLimit';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse, mapSupabaseError } from '../utils/response';
-import { EVENT_APPROVERS, MEDICAL_APPROVERS, type Env } from '../config';
+import { getResolvedSteps, resolveApproverKey } from '../services/approvals';
+import type { Env } from '../config';
 
 const approvals = new Hono<{ Bindings: Env }>();
 
@@ -45,7 +46,7 @@ async function recordIdempotency(
   });
 }
 
-// 1. Submit Approval Decision (Faculty only)
+// 1. Submit Approval Decision (Faculty only, or admin for any step)
 approvals.post(
   '/decision',
   requireAuth,
@@ -64,30 +65,21 @@ approvals.post(
       return c.json(idemp.responseBody, idemp.statusCode as 200);
     }
 
-    const designation = profile.faculty_designation;
-    if (!designation) {
-      return errorResponse(c, 403, 'NO_DESIGNATION', 'You do not have a faculty designation assigned.');
-    }
+    // The approver step comes from the editable hierarchy.
+    const approverKey = await resolveApproverKey(
+      c.env,
+      profile,
+      body.requestType,
+      body.approverKey || null
+    );
 
-    // Role-authorization check based on request type
-    if (body.requestType === 'event') {
-      if (!EVENT_APPROVERS.includes(designation as any)) {
-        return errorResponse(
-          c,
-          403,
-          'NOT_EVENT_APPROVER',
-          'Only Student Counsellor, Prof. Laukya, and Prof. Raju can approve external event requests.'
-        );
-      }
-    } else if (body.requestType === 'medical') {
-      if (!MEDICAL_APPROVERS.includes(designation as any)) {
-        return errorResponse(
-          c,
-          403,
-          'NOT_MEDICAL_APPROVER',
-          'Only Student Counsellor, Prof. Raju, and Dr. Suresh can decide medical leave requests.'
-        );
-      }
+    if (!approverKey) {
+      return errorResponse(
+        c,
+        403,
+        'NOT_APPROVER',
+        'You are not an approver for this request type. Ask an administrator to update the approval hierarchy.'
+      );
     }
 
     const singleRejectionRejects = c.env.FEATURE_SINGLE_REJECTION_REJECTS !== 'false';
@@ -97,7 +89,7 @@ approvals.post(
       p_request_type: body.requestType,
       p_request_id: body.requestId,
       p_approver_id: user.id,
-      p_approver_role: designation,
+      p_approver_key: approverKey,
       p_decision: body.decision,
       p_comment: body.comment || null,
       p_expected_version: body.expectedVersion,
@@ -115,7 +107,7 @@ approvals.post(
       `DECISION_${body.decision.toUpperCase()}`,
       'approvals',
       body.requestId,
-      { version: body.expectedVersion },
+      { version: body.expectedVersion, approverKey },
       data,
       c.req.header('CF-Connecting-IP') || ''
     );
@@ -138,7 +130,7 @@ approvals.post(
       }
     }
 
-    const response = { success: true, ...data };
+    const response = { success: true, approverKey, ...data };
     await recordIdempotency(c.env, body.idempotencyKey, user.id, response, 200);
 
     return c.json(response);
@@ -158,17 +150,22 @@ approvals.post(
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
 
-    // Check authorization: Student Counsellor or Admin only
-    const isAuthorized =
-      profile.role === 'admin' ||
-      (profile.role === 'faculty' && profile.faculty_designation === 'student_counsellor');
+    // Check authorization: holders of the first event step (Student Counsellor) or Admin
+    const steps = await getResolvedSteps(c.env, 'event');
+    const firstStep = steps[0];
+    const isFirstStepHolder =
+      firstStep?.faculty_id === user.id ||
+      (!!firstStep && !firstStep.approver_key.startsWith('faculty:') &&
+        firstStep.approver_key === profile.faculty_designation);
+
+    const isAuthorized = profile.role === 'admin' || isFirstStepHolder;
 
     if (!isAuthorized) {
       return errorResponse(
         c,
         403,
         'FORBIDDEN',
-        'Only the Student Counsellor or an Administrator can mark event requests completed.'
+        'Only the first approver in the event hierarchy or an administrator can mark event requests completed.'
       );
     }
 

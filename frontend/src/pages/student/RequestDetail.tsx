@@ -1,10 +1,16 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useLocation } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { request, requestUpload, downloadDocument, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
-import { EVENT_APPROVERS, MEDICAL_APPROVERS } from '@shared/status';
-import type { EventRequest, MedicalRequest, Approval, DocumentRecord } from '@shared/types';
+import type {
+  EventRequest,
+  MedicalRequest,
+  Approval,
+  DocumentRecord,
+  ResolvedApproverStep,
+  TeamMember
+} from '@shared/types';
 import { Badge, statusBadgeVariant } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
@@ -19,10 +25,16 @@ interface RequestDetailData {
     approvals: Approval[];
     documents: DocumentRecord[];
   };
+  approvers: ResolvedApproverStep[];
+  counsellor: { id: string; name: string; call_sign: string; email: string | null } | null;
 }
 
+const MAX_SIZE = 3 * 1024 * 1024;
+
 export function RequestDetailPage() {
-  const { type = 'event', id = '' } = useParams();
+  const { id = '' } = useParams();
+  const location = useLocation();
+  const type = location.pathname.startsWith('/medical') ? 'medical' : 'event';
   const isEvent = type === 'event';
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -34,8 +46,6 @@ export function RequestDetailPage() {
   });
 
   const [proofFile, setProofFile] = useState<File | null>(null);
-
-  const expectedApprovers = isEvent ? EVENT_APPROVERS : MEDICAL_APPROVERS;
 
   const uploadProof = useMutation({
     mutationFn: async (file: File) => {
@@ -87,11 +97,13 @@ export function RequestDetailPage() {
   }
 
   const r = data.request;
+  const event = r as EventRequest;
+  const medical = r as MedicalRequest;
   const { variant, label, icon } = statusBadgeVariant(r.status);
   const student = profile?.id === r.student_id;
   const canWithdraw = student && r.status === 'Pending';
-  const canUploadProof =
-    isEvent && student && (r.status === 'Approved' || r.status === 'Proof Pending');
+  const canUploadProof = isEvent && student && (r.status === 'Approved' || r.status === 'Proof Pending');
+  const members: TeamMember[] = Array.isArray(event.members) ? event.members : [];
 
   return (
     <div className="space-y-4">
@@ -101,7 +113,7 @@ export function RequestDetailPage() {
             {isEvent ? 'Event request' : 'Medical leave request'}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {isEvent ? (r as EventRequest).event_name : (r as MedicalRequest).reason}
+            {isEvent ? event.event_name : medical.reason}
           </p>
         </div>
         <Badge variant={variant} className="text-sm">
@@ -112,27 +124,25 @@ export function RequestDetailPage() {
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Request details</CardTitle>
+            <CardTitle>{isEvent ? 'Event details' : 'Leave details'}</CardTitle>
           </CardHeader>
           <CardContent>
             {isEvent ? (
               <dl className="space-y-2 text-sm">
-                <DetailRow label="Event" value={(r as EventRequest).event_name} />
-                <DetailRow
-                  label="Dates"
-                  value={`${formatDate((r as EventRequest).start_date)} → ${formatDate((r as EventRequest).end_date)}`}
-                />
-                <DetailRow label="Venue" value={(r as EventRequest).venue} />
-                <DetailRow label="Purpose" value={(r as EventRequest).purpose} />
-                <DetailRow label="Details" value={(r as EventRequest).details} />
+                <DetailRow label="Event" value={event.event_name} />
+                <DetailRow label="Dates" value={`${formatDate(event.start_date)} → ${formatDate(event.end_date)}`} />
+                <DetailRow label="Venue" value={event.venue} />
+                <DetailRow label="Purpose" value={event.purpose} />
+                <DetailRow label="Details" value={event.details} />
               </dl>
             ) : (
               <dl className="space-y-2 text-sm">
-                <DetailRow
-                  label="Leave period"
-                  value={`${formatDate((r as MedicalRequest).leave_start)} → ${formatDate((r as MedicalRequest).leave_end)}`}
-                />
-                <DetailRow label="Reason" value={(r as MedicalRequest).reason} />
+                <DetailRow label="Leave" value={`${formatDate(medical.leave_start)} → ${formatDate(medical.leave_end)}`} />
+                <DetailRow label="Reason" value={medical.reason} />
+                <DetailRow label="Patient" value={medical.patient_name || '—'} />
+                <DetailRow label="Student ID" value={medical.patient_id || '—'} />
+                <DetailRow label="Year" value={medical.patient_year || '—'} />
+                <DetailRow label="Phone" value={medical.patient_phone || '—'} />
               </dl>
             )}
           </CardContent>
@@ -143,28 +153,77 @@ export function RequestDetailPage() {
             <CardTitle>Approval timeline</CardTitle>
             <CardDescription>
               {isEvent
-                ? 'All three faculty members must approve. Any single rejection rejects the request.'
-                : 'Any one faculty member may approve or reject the request.'}
+                ? 'Every approver in the current hierarchy must approve.'
+                : 'Any one approver in the current hierarchy may decide the request.'}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <RequestTimeline
               approvals={r.approvals || []}
-              expectedApprovers={expectedApprovers as string[]}
+              approvers={data.approvers}
               requestStatus={r.status}
             />
           </CardContent>
         </Card>
       </div>
 
-      {/* Documents */}
+      <Card>
+        <CardHeader>
+          <CardTitle>{isEvent ? 'Student and team' : 'Student details'}</CardTitle>
+          <CardDescription>
+            {data.counsellor ? `Counsellor: ${data.counsellor.call_sign}` : 'No counsellor assigned yet'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {isEvent ? (
+            <>
+              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                <DetailRow label="Name" value={event.requester_name || '—'} />
+                <DetailRow label="Student ID" value={event.requester_id || '—'} />
+                <DetailRow label="Year" value={event.requester_year || '—'} />
+                <DetailRow label="Phone" value={event.requester_phone || '—'} />
+                <DetailRow label="Team" value={event.team_name || '—'} />
+              </dl>
+              <div className="border-t border-line pt-3">
+                <p className="text-[12px] font-semibold text-accent-600">Team leader</p>
+                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                  <DetailRow label="Name" value={event.team_leader_name || '—'} />
+                  <DetailRow label="ID" value={event.team_leader_id || '—'} />
+                  <DetailRow label="Phone" value={event.team_leader_phone || '—'} />
+                  <DetailRow label="Year" value={event.team_leader_year || '—'} />
+                </dl>
+              </div>
+              {members.length > 0 && (
+                <div className="border-t border-line pt-3">
+                  <p className="text-[12px] font-semibold text-accent-600">Members</p>
+                  <ul className="mt-2 divide-y divide-line border border-line">
+                    {members.map((m, i) => (
+                      <li key={`${m.id}-${i}`} className="px-3 py-2 text-[13px]">
+                        <span className="font-medium">{m.name}</span> · ID {m.id} · Year {m.year} · {m.phone}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          ) : (
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <DetailRow label="Name" value={medical.patient_name || '—'} />
+              <DetailRow label="Student ID" value={medical.patient_id || '—'} />
+              <DetailRow label="Year" value={medical.patient_year || '—'} />
+              <DetailRow label="Phone" value={medical.patient_phone || '—'} />
+            </dl>
+          )}
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Documents</CardTitle>
           <CardDescription>
             {isEvent
-              ? 'Upload a participation certificate or proof (PDF, JPG, PNG, up to 5 MB) after the event.'
-              : 'Medical proof is visible only to you and the three designated reviewers.'}
+              ? 'Upload a participation certificate or proof (PDF, JPG, PNG, max 3 MB) after the event.'
+              : 'Medical proof is visible only to you and the assigned reviewers.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -191,14 +250,23 @@ export function RequestDetailPage() {
           {canUploadProof && (
             <div className="border-t pt-3">
               <label htmlFor="proof-upload" className="label">
-                Upload participation proof
+                Upload participation proof (max 3 MB)
               </label>
               <input
                 id="proof-upload"
                 type="file"
                 accept="application/pdf,image/jpeg,image/png"
                 className="w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary-600 file:px-3 file:py-1.5 file:text-sm file:text-white"
-                onChange={(e) => setProofFile(e.target.files?.[0] || null)}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  if (f && f.size > MAX_SIZE) {
+                    toast.error(`File is ${(f.size / 1024 / 1024).toFixed(1)} MB. Maximum is 3 MB.`);
+                    setProofFile(null);
+                    e.target.value = '';
+                    return;
+                  }
+                  setProofFile(f);
+                }}
               />
               <div className="mt-2 flex gap-2">
                 <Button
@@ -234,7 +302,7 @@ export function RequestDetailPage() {
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[80px_1fr] gap-2">
+    <div className="grid grid-cols-[90px_1fr] gap-2">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="break-words">{value}</dd>
     </div>

@@ -18,7 +18,9 @@ interface DecidedItem {
   student_name?: string;
   created_at: string;
   approvals?: Array<{
-    approver_role: string;
+    approver_role: string | null;
+    approver_key?: string | null;
+    approver_id?: string;
     decision: string;
     decided_at: string;
     comment?: string;
@@ -41,7 +43,9 @@ export function MyDecisions() {
       return {
         ...res,
         data: res.data.filter((item) =>
-          (item.approvals || []).some((a) => a.approver_role === designation)
+          (item.approvals || []).some(
+            (a) => a.approver_id === profile?.id || (!!designation && a.approver_key === designation)
+          )
         )
       };
     },
@@ -83,7 +87,9 @@ export function MyDecisions() {
         <>
       <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
         {allItems.map((item) => {
-          const myApproval = (item.approvals || []).find((a) => a.approver_role === designation);
+          const myApproval = (item.approvals || []).find(
+            (a) => a.approver_id === profile?.id || (!!designation && a.approver_key === designation)
+          );
           const { variant, label, icon } = statusBadgeVariant(item.status);
           const title = item.request_type === 'event' ? item.event_name : item.reason;
           return (

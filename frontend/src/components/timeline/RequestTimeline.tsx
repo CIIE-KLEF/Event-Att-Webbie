@@ -1,29 +1,29 @@
-import type { Approval } from '@shared/types';
+import type { Approval, ResolvedApproverStep } from '@shared/types';
 import { formatDateTime } from '../../lib/utils';
 import { cn } from '../../lib/utils';
 
 interface RequestTimelineProps {
   approvals: Approval[];
-  expectedApprovers: string[];
+  approvers: ResolvedApproverStep[];
   requestStatus: string;
 }
 
-const roleNames: Record<string, string> = {
-  student_counsellor: 'Student Counsellor',
-  laukya: 'Prof. Laukya',
-  raju: 'Prof. Raju',
-  suresh: 'Dr. Suresh',
-  general_faculty: 'Faculty'
-};
-
-export function RequestTimeline({ approvals, expectedApprovers, requestStatus }: RequestTimelineProps) {
-  const byRole = new Map(approvals.map((a) => [a.approver_role, a]));
+export function RequestTimeline({ approvals, approvers, requestStatus }: RequestTimelineProps) {
+  const byKey = new Map(approvals.map((a) => [a.approver_key || a.approver_role, a]));
   const isTerminal = ['Approved', 'Rejected', 'Completed'].includes(requestStatus);
+
+  if (!approvers || approvers.length === 0) {
+    return (
+      <p className="text-[13px] text-muted-foreground">
+        No approval steps are set for this request type yet.
+      </p>
+    );
+  }
 
   return (
     <ol className="relative space-y-5 border-l border-line pl-5" aria-label="Approval timeline">
-      {expectedApprovers.map((role) => {
-        const approval = byRole.get(role as Approval['approver_role']);
+      {approvers.map((step) => {
+        const approval = byKey.get(step.approver_key);
         const isApproved = approval?.decision === 'approved';
         const isRejected = approval?.decision === 'rejected';
 
@@ -38,7 +38,7 @@ export function RequestTimeline({ approvals, expectedApprovers, requestStatus }:
         const statusText = isApproved ? 'Approved' : isRejected ? 'Rejected' : isTerminal ? 'Not needed' : 'Awaiting';
 
         return (
-          <li key={role} className="relative">
+          <li key={step.id} className="relative">
             <span
               className={cn(
                 'absolute -left-[1.72rem] flex h-[18px] w-[18px] items-center justify-center border text-[10px] leading-none',
@@ -49,7 +49,9 @@ export function RequestTimeline({ approvals, expectedApprovers, requestStatus }:
               {isApproved ? '✓' : isRejected ? '✕' : ''}
             </span>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <span className="text-[13.5px] font-semibold">{roleNames[role] || role.replace('_', ' ')}</span>
+              <span className="text-[13.5px] font-semibold">
+                {step.shown_name || step.call_sign}
+              </span>
               <span
                 className={cn(
                   'text-[11.5px] font-semibold',

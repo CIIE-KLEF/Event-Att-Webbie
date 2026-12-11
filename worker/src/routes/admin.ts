@@ -3,13 +3,17 @@ import { zValidator } from '@hono/zod-validator';
 import {
   CreateFacultySchema,
   UpdateProfileStatusSchema,
-  PaginationQuerySchema
+  PaginationQuerySchema,
+  ApprovalStepSchema,
+  UpdateApprovalStepSchema,
+  ImportStudentsSchema
 } from '@cii/shared';
 import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse, mapSupabaseError } from '../utils/response';
+import { listFaculty } from '../services/approvals';
 import type { Env } from '../config';
 
 const admin = new Hono<{ Bindings: Env }>();
@@ -29,7 +33,9 @@ admin.get(
     }
     if (search) {
       const term = search.replace(/[%,()]/g, '');
-      query = query.or(`name.ilike.%${term}%,dept.ilike.%${term}%`);
+      query = query.or(
+        `name.ilike.%${term}%,dept.ilike.%${term}%,email.ilike.%${term}%,student_id.ilike.%${term}%,team_name.ilike.%${term}%`
+      );
     }
     if (cursor) {
       query = query.lt('created_at', cursor);
@@ -62,10 +68,8 @@ admin.post(
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
 
-    // Generate secure random password if not supplied
     const finalPassword = body.initialPassword || `Ciie-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    // 1. Create auth.user
     const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
       email: body.email,
       password: finalPassword,
@@ -77,14 +81,17 @@ admin.post(
       return errorResponse(c, 400, 'USER_CREATION_FAILED', `Could not create user: ${userErr?.message || 'Unknown error'}`);
     }
 
-    // 2. Create profile
     const { error: profileErr } = await supabase.from('profiles').insert({
       id: userData.user.id,
       role: 'faculty',
       faculty_designation: body.facultyDesignation,
       status: 'active',
       name: body.name,
-      dept: body.dept
+      dept: body.dept,
+      emp_id: body.empId || null,
+      phone: body.phone || null,
+      display_name: body.displayName || null,
+      email: body.email
     });
 
     if (profileErr) {
@@ -107,7 +114,7 @@ admin.post(
   }
 );
 
-// Admin Update Profile Status / Role
+// Admin Update Any Profile Detail
 admin.patch(
   '/users/:id',
   requireAuth,
@@ -130,6 +137,30 @@ admin.patch(
     if (body.status !== undefined) updates.status = body.status;
     if (body.role !== undefined) updates.role = body.role;
     if (body.facultyDesignation !== undefined) updates.faculty_designation = body.facultyDesignation;
+    if (body.name !== undefined) updates.name = body.name;
+    if (body.dept !== undefined) updates.dept = body.dept;
+    if (body.phone !== undefined) updates.phone = body.phone;
+    if (body.year !== undefined) updates.year = body.year;
+    if (body.studentId !== undefined) updates.student_id = body.studentId;
+    if (body.empId !== undefined) updates.emp_id = body.empId;
+    if (body.displayName !== undefined) updates.display_name = body.displayName || null;
+    if (body.teamName !== undefined) updates.team_name = body.teamName;
+    if (body.counsellorId !== undefined) updates.counsellor_id = body.counsellorId;
+    if (body.email !== undefined && body.email !== existing.email) updates.email = body.email;
+
+    // Contact details change on the auth account too.
+    const authUpdates: { email?: string; password?: string; email_confirm?: boolean } = {};
+    if (body.email !== undefined && body.email !== existing.email) {
+      authUpdates.email = body.email;
+      authUpdates.email_confirm = true;
+    }
+    if (body.password) authUpdates.password = body.password;
+    if (Object.keys(authUpdates).length > 0) {
+      const { error: authErr } = await supabase.auth.admin.updateUserById(userId, authUpdates);
+      if (authErr) {
+        return errorResponse(c, 400, 'AUTH_UPDATE_FAILED', authErr.message || 'Could not update login details.');
+      }
+    }
 
     const { data: updated, error: updateErr } = await supabase
       .from('profiles')
@@ -215,9 +246,7 @@ admin.get(
 
       const keys = Object.keys(data[0]);
       const header = keys.join(',');
-      const rows = data.map((record) =>
-        keys.map((k) => JSON.stringify(record[k])).join(',')
-      );
+      const rows = data.map((record) => keys.map((k) => JSON.stringify(record[k])).join(','));
       const csv = [header, ...rows].join('\n');
 
       const filename = `${entity}_${new Date().toISOString().split('T')[0]}.csv`;
@@ -230,6 +259,227 @@ admin.get(
     }
 
     return errorResponse(c, 400, 'INVALID_ENTITY', 'Unsupported export entity. Supported: event_requests, medical_requests, audit_logs, profiles.');
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Approval hierarchy
+// ---------------------------------------------------------------------------
+admin.get('/approval-steps', requireAuth, requireRole('admin'), async (c) => {
+  const supabase = getSupabase(c.env);
+  const { data, error } = await supabase
+    .from('approval_steps')
+    .select('*')
+    .order('request_type', { ascending: true })
+    .order('step_order', { ascending: true });
+  if (error) {
+    return errorResponse(c, 500, 'DB_ERROR', 'Could not load the approval hierarchy.');
+  }
+  const faculty = await listFaculty(c.env);
+  return c.json({ data: data || [], faculty });
+});
+
+admin.post(
+  '/approval-steps',
+  requireAuth,
+  requireRole('admin'),
+  zValidator('json', ApprovalStepSchema),
+  async (c) => {
+    const adminUser = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+
+    const { data, error } = await supabase
+      .from('approval_steps')
+      .insert({
+        request_type: body.requestType,
+        step_order: body.stepOrder,
+        approver_key: body.approverKey,
+        call_sign: body.callSign,
+        active: body.active ?? true
+      })
+      .select()
+      .single();
+
+    if (error) {
+      if (error.code === '23505') {
+        return errorResponse(c, 409, 'DUPLICATE_STEP', 'This approver already has a step for this request type.');
+      }
+      return errorResponse(c, 500, 'DB_ERROR', 'Could not add the approval step.');
+    }
+
+    await logAudit(c.env, adminUser.id, 'CREATE_APPROVAL_STEP', 'approval_steps', data.id, null, data);
+    return c.json({ success: true, step: data }, 201);
+  }
+);
+
+admin.patch(
+  '/approval-steps/:id',
+  requireAuth,
+  requireRole('admin'),
+  zValidator('json', UpdateApprovalStepSchema),
+  async (c) => {
+    const adminUser = c.get('authUser');
+    const id = c.req.param('id');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+
+    const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.stepOrder !== undefined) updates.step_order = body.stepOrder;
+    if (body.approverKey !== undefined) updates.approver_key = body.approverKey;
+    if (body.callSign !== undefined) updates.call_sign = body.callSign;
+    if (body.active !== undefined) updates.active = body.active;
+
+    const { data: existing } = await supabase.from('approval_steps').select('*').eq('id', id).single();
+    if (!existing) {
+      return errorResponse(c, 404, 'NOT_FOUND', 'Approval step not found.');
+    }
+
+    const { data, error } = await supabase
+      .from('approval_steps')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) {
+      if (error.code === '23505') {
+        return errorResponse(c, 409, 'DUPLICATE_STEP', 'This approver already has a step for this request type.');
+      }
+      return errorResponse(c, 500, 'DB_ERROR', 'Could not update the approval step.');
+    }
+
+    await logAudit(c.env, adminUser.id, 'UPDATE_APPROVAL_STEP', 'approval_steps', id, existing, data);
+    return c.json({ success: true, step: data });
+  }
+);
+
+admin.delete('/approval-steps/:id', requireAuth, requireRole('admin'), async (c) => {
+  const adminUser = c.get('authUser');
+  const id = c.req.param('id');
+  const supabase = getSupabase(c.env);
+
+  const { data: existing } = await supabase.from('approval_steps').select('*').eq('id', id).single();
+  if (!existing) {
+    return errorResponse(c, 404, 'NOT_FOUND', 'Approval step not found.');
+  }
+
+  await supabase.from('approval_steps').delete().eq('id', id);
+  await logAudit(c.env, adminUser.id, 'DELETE_APPROVAL_STEP', 'approval_steps', id, existing, null);
+  return c.json({ success: true });
+});
+
+// ---------------------------------------------------------------------------
+// Excel import: students with counsellor and team details
+// ---------------------------------------------------------------------------
+admin.post(
+  '/import/students',
+  requireAuth,
+  requireRole('admin'),
+  rateLimit({ max: 5, windowSeconds: 60 }),
+  zValidator('json', ImportStudentsSchema),
+  async (c) => {
+    const adminUser = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+    const defaultPassword = body.defaultPassword || 'Ciie@2026';
+
+    const faculty = await listFaculty(c.env);
+    const byEmail = new Map<string, string>();
+    const byName = new Map<string, string>();
+    for (const f of faculty) {
+      if (f.email) byEmail.set(f.email.toLowerCase(), f.id);
+      byName.set(f.name.trim().toLowerCase(), f.id);
+    }
+
+    const result = {
+      created: 0,
+      updated: 0,
+      failed: 0,
+      errors: [] as Array<{ row: number; email: string; message: string }>
+    };
+
+    for (let i = 0; i < body.rows.length; i += 1) {
+      const row = body.rows[i];
+      const rowNumber = i + 1;
+
+      let counsellorId: string | null = null;
+      if (row.counsellor) {
+        const needle = row.counsellor.trim().toLowerCase();
+        counsellorId = byEmail.get(needle) || byName.get(needle) || null;
+      }
+
+      const base = {
+        name: row.name,
+        dept: row.dept || 'General',
+        student_id: row.studentId || null,
+        year: row.year || null,
+        phone: row.phone || null,
+        team_name: row.teamName || null,
+        counsellor_id: counsellorId,
+        email: row.email
+      };
+
+      const { data: existing } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('email', row.email)
+        .maybeSingle();
+
+      if (existing) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ ...base, updated_at: new Date().toISOString() })
+          .eq('id', existing.id);
+        if (error) {
+          result.failed += 1;
+          result.errors.push({ row: rowNumber, email: row.email, message: error.message });
+        } else {
+          result.updated += 1;
+        }
+        continue;
+      }
+
+      const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
+        email: row.email,
+        password: defaultPassword,
+        email_confirm: true
+      });
+
+      if (userErr || !userData?.user) {
+        result.failed += 1;
+        result.errors.push({
+          row: rowNumber,
+          email: row.email,
+          message: userErr?.message || 'Could not create the login account.'
+        });
+        continue;
+      }
+
+      const { error: profileErr } = await supabase.from('profiles').insert({
+        id: userData.user.id,
+        role: 'student',
+        status: 'active',
+        ...base
+      });
+
+      if (profileErr) {
+        await supabase.auth.admin.deleteUser(userData.user.id);
+        result.failed += 1;
+        result.errors.push({ row: rowNumber, email: row.email, message: profileErr.message });
+        continue;
+      }
+
+      result.created += 1;
+    }
+
+    await logAudit(c.env, adminUser.id, 'IMPORT_STUDENTS', 'profiles', 'bulk', null, {
+      created: result.created,
+      updated: result.updated,
+      failed: result.failed
+    });
+
+    return c.json({ success: true, ...result });
   }
 );
 

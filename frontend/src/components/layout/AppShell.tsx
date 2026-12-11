@@ -14,8 +14,12 @@ const navLinks: Array<{ to: string; label: string; short?: string; role: 'studen
   { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', role: 'faculty' },
 
   { to: '/admin/users', label: 'People', role: 'admin' },
+  { to: '/admin/import', label: 'Import students', short: 'Import', role: 'admin' },
   { to: '/admin/requests', label: 'All requests', short: 'Requests', role: 'admin' },
-  { to: '/admin/audit', label: 'Audit log', short: 'Audit', role: 'admin' }
+  { to: '/admin/audit', label: 'Audit log', short: 'Audit', role: 'admin' },
+  { to: '/admin/settings', label: 'Approval setup', short: 'Setup', role: 'admin' },
+  { to: '/profile', label: 'My profile', short: 'Profile', role: 'student' },
+  { to: '/profile', label: 'My profile', role: 'faculty' }
 ];
 
 const roleLabel: Record<string, string> = {
@@ -67,7 +71,9 @@ export function AppShell() {
         </nav>
 
         <div className="mt-auto border-t border-white/10 pt-4">
-          <p className="px-2 text-[13px] font-semibold text-white/90">{profile.name}</p>
+          <NavLink to="/profile" className="block px-2 text-[13px] font-semibold text-white/90 hover:text-white">
+            {profile.name}
+          </NavLink>
           <p className="mt-0.5 px-2 text-[11.5px] text-white/45">{profile.dept}</p>
           <button
             type="button"
@@ -88,13 +94,18 @@ export function AppShell() {
             <p className="mt-1 text-[10.5px] text-muted-foreground">{roleName}</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={logout}
-          className="text-[12.5px] font-medium text-muted-foreground underline decoration-line underline-offset-4"
-        >
-          Sign out
-        </button>
+        <div className="flex items-center gap-3">
+          <NavLink to="/profile" className="text-[12.5px] font-medium text-accent-600">
+            Profile
+          </NavLink>
+          <button
+            type="button"
+            onClick={logout}
+            className="text-[12.5px] font-medium text-muted-foreground underline decoration-line underline-offset-4"
+          >
+            Sign out
+          </button>
+        </div>
       </header>
 
       <main className="px-4 pb-24 pt-6 sm:px-8 md:ml-[248px] md:pb-14 md:pt-10">
@@ -106,12 +117,10 @@ export function AppShell() {
       {/* Mobile bottom nav */}
       <nav
         aria-label="Primary navigation"
-        className={cn(
-          'fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-card md:hidden',
-          links.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
-        )}
+        className="fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-card md:hidden"
+        style={{ gridTemplateColumns: `repeat(${Math.min(links.length, 5)}, minmax(0, 1fr))` }}
       >
-        {links.slice(0, 4).map((link) => (
+        {links.slice(0, 5).map((link) => (
           <NavLink
             key={link.to}
             to={link.to}

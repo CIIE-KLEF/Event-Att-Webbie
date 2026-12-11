@@ -36,10 +36,14 @@ export interface Env {
 
 import type { FacultyDesignation } from '@cii/shared';
 
+// Default approvers. The live order is read from the approval_steps table,
+// which an administrator can edit in the portal.
 export const MEDICAL_APPROVERS: FacultyDesignation[] = ['student_counsellor', 'raju', 'suresh'];
 export const EVENT_APPROVERS: FacultyDesignation[] = ['student_counsellor', 'laukya', 'raju'];
-export const MAX_MEDICAL_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
-export const MAX_EVENT_PROOF_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+export const MAX_UPLOAD_FILE_SIZE = 3 * 1024 * 1024; // 3 MB, strict
+// Kept as aliases so existing imports keep working.
+export const MAX_MEDICAL_FILE_SIZE = MAX_UPLOAD_FILE_SIZE;
+export const MAX_EVENT_PROOF_FILE_SIZE = MAX_UPLOAD_FILE_SIZE;
 export const ALLOWED_EVENT_PROOF_MIMES = ['application/pdf', 'image/jpeg', 'image/png'];
 export const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 export const SESSION_WARNING_MS = 2 * 60 * 1000; // 2 minutes before

@@ -18,6 +18,13 @@ export type DecisionType = 'approved' | 'rejected';
 
 export type DocumentCategory = 'medical_proof' | 'event_proof';
 
+export interface TeamMember {
+  name: string;
+  id: string;
+  phone: string;
+  year: string;
+}
+
 export interface Profile {
   id: string;
   role: UserRole;
@@ -25,6 +32,16 @@ export interface Profile {
   status: UserStatus;
   name: string;
   dept: string;
+  email?: string | null;
+  display_name?: string | null;
+  student_id?: string | null;
+  year?: string | null;
+  phone?: string | null;
+  emp_id?: string | null;
+  team_name?: string | null;
+  counsellor_id?: string | null;
+  counsellor_name?: string | null;
+  counsellor_call_sign?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -40,6 +57,16 @@ export interface EventRequest {
   venue: string;
   purpose: string;
   details: string;
+  requester_name?: string | null;
+  requester_id?: string | null;
+  requester_phone?: string | null;
+  requester_year?: string | null;
+  team_name?: string | null;
+  team_leader_name?: string | null;
+  team_leader_id?: string | null;
+  team_leader_phone?: string | null;
+  team_leader_year?: string | null;
+  members?: TeamMember[];
   status: RequestStatus;
   version: number;
   deleted_at: string | null;
@@ -57,6 +84,10 @@ export interface MedicalRequest {
   leave_start: string; // ISO date YYYY-MM-DD
   leave_end: string;
   reason: string;
+  patient_name?: string | null;
+  patient_id?: string | null;
+  patient_phone?: string | null;
+  patient_year?: string | null;
   status: RequestStatus;
   version: number;
   deleted_at: string | null;
@@ -72,10 +103,30 @@ export interface Approval {
   request_id: string;
   approver_id: string;
   approver_name?: string;
-  approver_role: FacultyDesignation;
+  approver_role: FacultyDesignation | null;
+  approver_key?: string | null;
   decision: DecisionType;
   comment: string | null;
   decided_at: string;
+}
+
+export interface ApprovalStep {
+  id: string;
+  request_type: RequestType;
+  step_order: number;
+  approver_key: string;
+  call_sign: string;
+  active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ResolvedApproverStep extends ApprovalStep {
+  faculty_id: string | null;
+  faculty_name: string | null;
+  faculty_display_name: string | null;
+  /** Name students see on the timeline. */
+  shown_name: string;
 }
 
 export interface DocumentRecord {

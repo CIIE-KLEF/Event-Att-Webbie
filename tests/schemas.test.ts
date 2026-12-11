@@ -9,9 +9,30 @@ import {
   PaginationQuerySchema
 } from '../shared/src/schemas';
 
+const eventExtras = {
+  requesterName: 'Alex Fernandes',
+  requesterId: 'USN-1001',
+  requesterPhone: '9876543210',
+  requesterYear: '3rd year',
+  teamName: 'Code Raiders',
+  teamLeaderName: 'Alex Fernandes',
+  teamLeaderId: 'USN-1001',
+  teamLeaderPhone: '9876543210',
+  teamLeaderYear: '3rd year',
+  members: []
+};
+
+const medicalExtras = {
+  patientName: 'Alex Fernandes',
+  patientId: 'USN-1001',
+  patientPhone: '9876543210',
+  patientYear: '3rd year'
+};
+
 describe('CreateEventRequestSchema', () => {
   it('accepts valid payload', () => {
     const result = CreateEventRequestSchema.safeParse({
+      ...eventExtras,
       eventName: 'AI Hackathon 2026',
       startDate: '2026-04-10',
       endDate: '2026-04-12',
@@ -25,6 +46,7 @@ describe('CreateEventRequestSchema', () => {
 
   it('rejects end date before start date', () => {
     const result = CreateEventRequestSchema.safeParse({
+      ...eventExtras,
       eventName: 'AI Hackathon 2026',
       startDate: '2026-04-15',
       endDate: '2026-04-10',
@@ -41,6 +63,7 @@ describe('CreateEventRequestSchema', () => {
 
   it('rejects invalid date format', () => {
     const result = CreateEventRequestSchema.safeParse({
+      ...eventExtras,
       eventName: 'AI Hackathon 2026',
       startDate: '10/04/2026',
       endDate: '12/04/2026',
@@ -54,6 +77,7 @@ describe('CreateEventRequestSchema', () => {
 
   it('rejects non-UUID idempotency key', () => {
     const result = CreateEventRequestSchema.safeParse({
+      ...eventExtras,
       eventName: 'AI Hackathon 2026',
       startDate: '2026-04-10',
       endDate: '2026-04-12',
@@ -67,6 +91,7 @@ describe('CreateEventRequestSchema', () => {
 
   it('rejects empty venue', () => {
     const result = CreateEventRequestSchema.safeParse({
+      ...eventExtras,
       eventName: 'AI Hackathon 2026',
       startDate: '2026-04-10',
       endDate: '2026-04-12',
@@ -82,6 +107,7 @@ describe('CreateEventRequestSchema', () => {
 describe('CreateMedicalRequestSchema', () => {
   it('accepts valid payload', () => {
     const result = CreateMedicalRequestSchema.safeParse({
+      ...medicalExtras,
       leaveStart: '2026-03-15',
       leaveEnd: '2026-03-18',
       reason: 'Acute viral fever requiring rest',
@@ -92,6 +118,7 @@ describe('CreateMedicalRequestSchema', () => {
 
   it('rejects end before start', () => {
     const result = CreateMedicalRequestSchema.safeParse({
+      ...medicalExtras,
       leaveStart: '2026-03-20',
       leaveEnd: '2026-03-10',
       reason: 'Acute viral fever requiring rest',

@@ -11,6 +11,7 @@ import {
   registerLoginFailure,
   resetLoginFailures
 } from '../middleware/auth';
+import { getCounsellor } from '../services/approvals';
 import type { Env } from '../config';
 
 const auth = new Hono<{ Bindings: Env }>();
@@ -30,6 +31,13 @@ async function verifyTurnstile(env: Env, token: string | undefined): Promise<boo
   } catch {
     return false;
   }
+}
+
+function emailAllowed(env: Env, email: string): boolean {
+  const allowed = (env.ALLOWED_SELF_SIGNUP_DOMAIN || '').toLowerCase().replace(/^@/, '');
+  if (!allowed) return false;
+  const domain = email.split('@')[1] || '';
+  return domain === allowed || domain.endsWith(`.${allowed}`);
 }
 
 auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) => {
@@ -111,13 +119,14 @@ auth.post('/change-password', requireAuth, zValidator('json', PasswordUpdateSche
   return c.json({ message: 'Password updated.' });
 });
 
-auth.post('/register', authRateLimiter, zValidator('json', StudentRegisterSchema), async (c) => {
+// First signup: email + password + name + student details.
+auth.post('/signup', authRateLimiter, zValidator('json', StudentRegisterSchema), async (c) => {
   if (c.env.FEATURE_STUDENT_SELF_SIGNUP !== 'true') {
     return errorResponse(c, 403, 'SELF_SIGNUP_DISABLED', 'Self registration is currently disabled. Please contact an administrator.');
   }
   const body = c.req.valid('json');
-  const allowedDomain = (c.env.ALLOWED_SELF_SIGNUP_DOMAIN || '').toLowerCase();
-  if (!allowedDomain || !body.email.endsWith(`@${allowedDomain}`)) {
+
+  if (!emailAllowed(c.env, body.email)) {
     return errorResponse(c, 403, 'DOMAIN_NOT_ALLOWED', 'Registration is restricted to your institutional email domain.');
   }
   if (!(await verifyTurnstile(c.env, body.turnstileToken))) {
@@ -125,32 +134,78 @@ auth.post('/register', authRateLimiter, zValidator('json', StudentRegisterSchema
   }
 
   const supabase = getSupabase(c.env);
-  const { data, error } = await supabase.auth.signUp({
-    email: body.email,
-    password: body.password,
-    options: {
-      data: { name: body.name, dept: body.dept, role: 'student' }
-    }
-  });
-  if (error || !data.user) {
-    return errorResponse(c, 400, 'REGISTRATION_FAILED', 'Could not create the account.');
+
+  const { data: existing } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('email', body.email)
+    .maybeSingle();
+  if (existing) {
+    return errorResponse(c, 409, 'EMAIL_EXISTS', 'An account with this email already exists. Please sign in.');
   }
 
-  // Provision profile (service role bypasses RLS)
-  await supabase.from('profiles').insert({
-    id: data.user.id,
+  const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
+    email: body.email,
+    password: body.password,
+    email_confirm: true
+  });
+
+  if (userErr || !userData?.user) {
+    const msg = userErr?.message?.toLowerCase().includes('already') 
+      ? 'An account with this email already exists. Please sign in.'
+      : 'Could not create the account. Please try again.';
+    return errorResponse(c, 400, 'REGISTRATION_FAILED', msg);
+  }
+
+  const { error: profileErr } = await supabase.from('profiles').insert({
+    id: userData.user.id,
     role: 'student',
     status: 'active',
+    name: body.name,
+    dept: body.dept,
+    student_id: body.studentId,
+    year: body.year,
+    phone: body.phone,
+    email: body.email
+  });
+
+  if (profileErr) {
+    await supabase.auth.admin.deleteUser(userData.user.id);
+    return errorResponse(c, 500, 'PROFILE_CREATION_FAILED', 'Could not create your student profile.');
+  }
+
+  await logAudit(c.env, userData.user.id, 'SELF_REGISTRATION', 'profiles', userData.user.id, null, {
+    role: 'student',
     name: body.name,
     dept: body.dept
   });
 
-  await logAudit(c.env, data.user.id, 'SELF_REGISTRATION', 'profile', data.user.id, null, { role: 'student' });
-  return c.json({ message: 'Account created. Please verify your email to continue.' });
+  return c.json({ message: 'Account created. You can sign in now.' }, 201);
 });
 
 auth.get('/me', requireAuth, async (c) => {
-  return c.json({ profile: c.get('profile'), requestId: requestId(c) });
+  const profile = c.get('profile');
+  const user = c.get('authUser');
+
+  let counsellorName: string | null = null;
+  let counsellorCallSign: string | null = null;
+  if (profile.role === 'student') {
+    const counsellor = await getCounsellor(c.env, profile);
+    if (counsellor) {
+      counsellorName = counsellor.name;
+      counsellorCallSign = counsellor.display_name || counsellor.name;
+    }
+  }
+
+  return c.json({
+    profile: {
+      ...profile,
+      email: profile.email || user.email,
+      counsellor_name: counsellorName,
+      counsellor_call_sign: counsellorCallSign
+    },
+    requestId: requestId(c)
+  });
 });
 
 export default auth;

@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, useMemo } from 'react';
 
 import { request, ApiRequestError } from '../../lib/api';
@@ -7,10 +7,17 @@ import { Button } from '../../components/ui/button';
 import { Badge, statusBadgeVariant } from '../../components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { SkeletonList } from '../../components/common/Skeleton';
-import type { RequestStatus } from '@shared/types';
+import { RequestTimeline } from '../../components/timeline/RequestTimeline';
+import type {
+  Approval,
+  EventRequest,
+  MedicalRequest,
+  RequestStatus,
+  ResolvedApproverStep,
+  TeamMember
+} from '@shared/types';
 import { formatDate } from '../../lib/utils';
 import { toast } from 'sonner';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 interface QueueItem {
   id: string;
@@ -23,7 +30,14 @@ interface QueueItem {
   version: number;
 }
 
-const MAX_SIZE = 5 * 1024 * 1024;
+interface DetailData {
+  request: EventRequest & MedicalRequest & {
+    request_type: 'event' | 'medical';
+    approvals: Approval[];
+  };
+  approvers: ResolvedApproverStep[];
+  counsellor: { id: string; name: string; call_sign: string } | null;
+}
 
 export function ReviewQueue() {
   const { profile } = useAuth();
@@ -31,14 +45,30 @@ export function ReviewQueue() {
   const [activeItem, setActiveItem] = useState<QueueItem | null>(null);
   const [decision, setDecision] = useState<'approved' | 'rejected'>('approved');
   const [comment, setComment] = useState('');
-  const [docFile, setDocFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  const isMedicalApprover =
-    profile?.faculty_designation && ['student_counsellor', 'raju', 'suresh'].includes(profile.faculty_designation);
-  const isEventApprover =
-    profile?.faculty_designation && ['student_counsellor', 'laukya', 'raju'].includes(profile.faculty_designation);
+  const { data: approverData } = useQuery({
+    queryKey: ['approvers'],
+    queryFn: () => request<{ event: ResolvedApproverStep[]; medical: ResolvedApproverStep[] }>('/api/profile/approvers')
+  });
+
+  const myStep = (type: 'event' | 'medical'): ResolvedApproverStep | undefined => {
+    const steps = type === 'event' ? approverData?.event : approverData?.medical;
+    return (steps || []).find(
+      (s) =>
+        s.faculty_id === profile?.id ||
+        (!s.approver_key.startsWith('faculty:') && s.approver_key === profile?.faculty_designation)
+    );
+  };
+
+  const eventStep = myStep('event');
+  const medicalStep = myStep('medical');
+
+  const detailQuery = useQuery({
+    queryKey: ['review-detail', activeItem?.request_type, activeItem?.id],
+    queryFn: () => request<DetailData>(`/api/requests/${activeItem?.request_type}/${activeItem?.id}`),
+    enabled: !!activeItem
+  });
 
   const { data, isLoading, isError, hasNextPage, fetchNextPage } = useInfiniteQuery({
     queryKey: ['requests', 'faculty', statusFilter, profile?.id],
@@ -52,9 +82,10 @@ export function ReviewQueue() {
       );
       return {
         ...res,
-        data: res.data.filter((item) =>
-          (item.request_type === 'event' && isEventApprover) ||
-          (item.request_type === 'medical' && isMedicalApprover)
+        data: res.data.filter(
+          (item) =>
+            (item.request_type === 'event' && !!eventStep) ||
+            (item.request_type === 'medical' && !!medicalStep)
         )
       };
     },
@@ -72,43 +103,11 @@ export function ReviewQueue() {
 
   const statusOptions: Array<RequestStatus | ''> = ['', 'Pending', 'Partially Approved', 'Proof Pending'];
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    setFileError(null);
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setDocFile(f || null);
-    setPreviewUrl(f ? URL.createObjectURL(f) : null);
-    if (!f) return;
-    if (activeItem?.request_type === 'medical') {
-      if (f.type !== 'application/pdf') {
-        setFileError('Only PDF files are accepted for medical proof.');
-        setDocFile(null);
-        setPreviewUrl(null);
-      } else if (f.size > MAX_SIZE) {
-        setFileError(`File is ${(f.size / 1024 / 1024).toFixed(1)} MB. Maximum is 5 MB.`);
-        setDocFile(null);
-        setPreviewUrl(null);
-      }
-    } else {
-      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(f.type)) {
-        setFileError('Please upload a PDF, JPG, or PNG file.');
-        setDocFile(null);
-        setPreviewUrl(null);
-      } else if (f.size > MAX_SIZE) {
-        setFileError(`File is ${(f.size / 1024 / 1024).toFixed(1)} MB. Maximum is 5 MB.`);
-        setDocFile(null);
-        setPreviewUrl(null);
-      }
-    }
-  }
-
-  const queryClient = useQueryClient();
-
   const decideMutation = useMutation({
     mutationFn: async () => {
       if (!activeItem) throw new Error('No active request');
       const idempotencyKey = crypto.randomUUID();
-      return request(`/api/approvals/decision`, {
+      return request('/api/approvals/decision', {
         method: 'POST',
         body: JSON.stringify({
           requestType: activeItem.request_type,
@@ -121,13 +120,11 @@ export function ReviewQueue() {
       });
     },
     onSuccess: () => {
-      toast.success(
-        decision === 'approved' ? 'Request approved.' : 'Request rejected.'
-      );
+      toast.success(decision === 'approved' ? 'Request approved.' : 'Request rejected.');
       queryClient.invalidateQueries({ queryKey: ['requests'] });
+      queryClient.invalidateQueries({ queryKey: ['review-detail'] });
       setActiveItem(null);
       setComment('');
-      setDocFile(null);
       setDecision('approved');
     },
     onError: (err: unknown) => {
@@ -136,12 +133,17 @@ export function ReviewQueue() {
     }
   });
 
+  const activeStep = activeItem ? myStep(activeItem.request_type) : undefined;
+
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-5">
         <div>
           <h1 className="page-title">Review queue</h1>
-          <p className="page-sub">Requests waiting for your decision.</p>
+          <p className="page-sub">
+            Requests waiting for your decision.
+            {activeStep ? ` You are shown to students as “${activeStep.shown_name}”.` : ''}
+          </p>
         </div>
         <select
           value={statusFilter}
@@ -216,41 +218,93 @@ export function ReviewQueue() {
         </>
       )}
 
-      {/* Decision modal */}
       {activeItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setActiveItem(null)}>
-          <Card className="w-full max-w-lg bg-background" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={() => setActiveItem(null)}>
+          <Card className="my-8 w-full max-w-2xl bg-background" onClick={(e) => e.stopPropagation()}>
             <CardHeader>
               <CardTitle>
                 Review {activeItem.request_type === 'event' ? 'event request' : 'medical leave'}
               </CardTitle>
               <p className="text-sm text-muted-foreground">
                 {activeItem.event_name || activeItem.reason}
+                {activeStep ? ` · Deciding as ${activeStep.shown_name}` : ''}
               </p>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {/* Document preview */}
-              <div>
-                <label htmlFor="review-doc" className="label">
-                  Document (PDF / image, max 5 MB)
-                </label>
-                <input
-                  id="review-doc"
-                  type="file"
-                  accept="application/pdf,image/jpeg,image/png"
-                  className="w-full text-sm"
-                  onChange={handleFileChange}
-                />
-                {docFile && previewUrl && activeItem.request_type === 'event' && (
-                  <img src={previewUrl} alt="Document preview" className="mt-2 max-h-48 rounded-md border" />
-                )}
-                {docFile && previewUrl && activeItem.request_type === 'medical' && (
-                  <iframe src={previewUrl} title="PDF preview" className="mt-2 h-64 w-full rounded-md border" />
-                )}
-                {fileError && <p className="field-error">{fileError}</p>}
-              </div>
+            <CardContent className="space-y-4">
+              {detailQuery.isLoading ? (
+                <SkeletonList count={2} />
+              ) : detailQuery.data ? (
+                <div className="space-y-3 text-sm">
+                  <dl className="grid gap-2 sm:grid-cols-2">
+                    {activeItem.request_type === 'event' ? (
+                      <>
+                        <Row label="Name" value={detailQuery.data.request.requester_name || '—'} />
+                        <Row label="Student ID" value={detailQuery.data.request.requester_id || '—'} />
+                        <Row label="Year" value={detailQuery.data.request.requester_year || '—'} />
+                        <Row label="Phone" value={detailQuery.data.request.requester_phone || '—'} />
+                        <Row label="Team" value={detailQuery.data.request.team_name || '—'} />
+                        <Row
+                          label="Dates"
+                          value={`${formatDate(detailQuery.data.request.start_date)} → ${formatDate(detailQuery.data.request.end_date)}`}
+                        />
+                        <Row label="Venue" value={detailQuery.data.request.venue || '—'} />
+                        <Row label="Counsellor" value={detailQuery.data.counsellor?.call_sign || '—'} />
+                      </>
+                    ) : (
+                      <>
+                        <Row label="Patient" value={detailQuery.data.request.patient_name || '—'} />
+                        <Row label="Student ID" value={detailQuery.data.request.patient_id || '—'} />
+                        <Row label="Year" value={detailQuery.data.request.patient_year || '—'} />
+                        <Row label="Phone" value={detailQuery.data.request.patient_phone || '—'} />
+                        <Row
+                          label="Leave"
+                          value={`${formatDate(detailQuery.data.request.leave_start)} → ${formatDate(detailQuery.data.request.leave_end)}`}
+                        />
+                        <Row label="Counsellor" value={detailQuery.data.counsellor?.call_sign || '—'} />
+                      </>
+                    )}
+                  </dl>
 
-              <div className="flex gap-2">
+                  <div className="border-t border-line pt-3">
+                    <p className="text-xs text-muted-foreground">Reason / details</p>
+                    <p className="mt-1 whitespace-pre-wrap text-[13px]">
+                      {activeItem.request_type === 'event'
+                        ? detailQuery.data.request.details
+                        : detailQuery.data.request.reason}
+                    </p>
+                  </div>
+
+                  {activeItem.request_type === 'event' &&
+                    Array.isArray((detailQuery.data.request as EventRequest).members) &&
+                    ((detailQuery.data.request as EventRequest).members || []).length > 0 && (
+                      <div className="border-t border-line pt-3">
+                        <p className="text-xs text-muted-foreground">Team members</p>
+                        <ul className="mt-1 space-y-1 text-[13px]">
+                          {((detailQuery.data.request as EventRequest).members as TeamMember[]).map((m, i) => (
+                            <li key={`${m.id}-${i}`}>
+                              {m.name} · ID {m.id} · Year {m.year} · {m.phone}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                  <div className="border-t border-line pt-3">
+                    <p className="text-xs text-muted-foreground">Approval history</p>
+                    <div className="mt-2">
+                      <RequestTimeline
+                        approvals={detailQuery.data.request.approvals || []}
+                        approvers={detailQuery.data.approvers}
+                        requestStatus={detailQuery.data.request.status}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-danger">Could not load the request details.</p>
+              )}
+
+              <div className="flex gap-2 border-t border-line pt-3">
                 <Button
                   variant={decision === 'approved' ? 'primary' : 'outline'}
                   size="sm"
@@ -290,10 +344,7 @@ export function ReviewQueue() {
                   Cancel
                 </Button>
                 <Button
-                  disabled={
-                    decideMutation.isPending ||
-                    (decision === 'rejected' && comment.trim().length < 5)
-                  }
+                  disabled={decideMutation.isPending || (decision === 'rejected' && comment.trim().length < 5)}
                   onClick={() => decideMutation.mutate()}
                 >
                   {decideMutation.isPending ? 'Submitting…' : `Confirm ${decision}`}
@@ -303,6 +354,15 @@ export function ReviewQueue() {
           </Card>
         </div>
       )}
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid grid-cols-[90px_1fr] gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="break-words">{value}</dd>
     </div>
   );
 }

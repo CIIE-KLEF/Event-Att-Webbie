@@ -21,6 +21,21 @@ export const RequestTypeSchema = z.enum(['event', 'medical']);
 export const DecisionTypeSchema = z.enum(['approved', 'rejected']);
 export const DocumentCategorySchema = z.enum(['medical_proof', 'event_proof']);
 
+const phoneField = z
+  .string()
+  .trim()
+  .min(7, 'Phone number must have at least 7 digits')
+  .max(20, 'Phone number is too long')
+  .regex(/^[0-9+\-\s]+$/, 'Phone number can contain digits, spaces, + and - only');
+
+const teamMemberSchema = z.object({
+  name: z.string().trim().min(2, 'Member name is required').max(100),
+  id: z.string().trim().min(1, 'Member ID is required').max(50),
+  phone: phoneField,
+  year: z.string().trim().min(1, 'Member year is required').max(20)
+});
+export type TeamMemberInput = z.infer<typeof teamMemberSchema>;
+
 // Login Schema
 export const LoginSchema = z.object({
   email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase(),
@@ -42,15 +57,30 @@ export const PasswordUpdateSchema = z.object({
 });
 export type PasswordUpdateInput = z.infer<typeof PasswordUpdateSchema>;
 
-// Self-registration Schema (Optional, controlled by feature flag)
+// Student self-registration (email + password + name + student details)
 export const StudentRegisterSchema = z.object({
   email: z.string().email('Valid institutional email required').trim().toLowerCase(),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-  dept: z.string().min(2, 'Department is required').max(50),
+  dept: z.string().min(2, 'Branch is required').max(80),
+  studentId: z.string().trim().min(1, 'Student ID is required').max(50),
+  year: z.string().trim().min(1, 'Year is required').max(20),
+  phone: phoneField,
   turnstileToken: z.string().optional()
 });
 export type StudentRegisterInput = z.infer<typeof StudentRegisterSchema>;
+
+// Own profile update (student or faculty)
+export const ProfileUpdateSchema = z.object({
+  name: z.string().min(2).max(100).optional(),
+  dept: z.string().min(2).max(80).optional(),
+  phone: phoneField.optional().nullable(),
+  year: z.string().trim().max(20).optional().nullable(),
+  studentId: z.string().trim().max(50).optional().nullable(),
+  empId: z.string().trim().max(50).optional().nullable(),
+  displayName: z.string().trim().max(80).optional().nullable()
+});
+export type ProfileUpdateInput = z.infer<typeof ProfileUpdateSchema>;
 
 // Event Request Creation Schema
 export const CreateEventRequestSchema = z
@@ -61,15 +91,22 @@ export const CreateEventRequestSchema = z
     venue: z.string().min(2, 'Venue is required').max(150),
     purpose: z.string().min(10, 'Purpose must be at least 10 characters').max(500),
     details: z.string().min(10, 'Details must be at least 10 characters').max(2000),
+    requesterName: z.string().trim().min(2, 'Your name is required').max(100),
+    requesterId: z.string().trim().min(1, 'Your student ID is required').max(50),
+    requesterPhone: phoneField,
+    requesterYear: z.string().trim().min(1, 'Your year is required').max(20),
+    teamName: z.string().trim().min(2, 'Team name is required').max(100),
+    teamLeaderName: z.string().trim().min(2, 'Team leader name is required').max(100),
+    teamLeaderId: z.string().trim().min(1, 'Team leader ID is required').max(50),
+    teamLeaderPhone: phoneField,
+    teamLeaderYear: z.string().trim().min(1, 'Team leader year is required').max(20),
+    members: z.array(teamMemberSchema).max(30, 'A team can have at most 30 members').default([]),
     idempotencyKey: z.string().uuid('Idempotency key must be a valid UUID')
   })
-  .refine(
-    (data) => new Date(data.endDate) >= new Date(data.startDate),
-    {
-      message: 'End date cannot be earlier than start date',
-      path: ['endDate']
-    }
-  );
+  .refine((data) => new Date(data.endDate) >= new Date(data.startDate), {
+    message: 'End date cannot be earlier than start date',
+    path: ['endDate']
+  });
 export type CreateEventRequestInput = z.infer<typeof CreateEventRequestSchema>;
 
 // Medical Request Creation Schema
@@ -78,19 +115,19 @@ export const CreateMedicalRequestSchema = z
     leaveStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be in YYYY-MM-DD format'),
     leaveEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be in YYYY-MM-DD format'),
     reason: z.string().min(10, 'Reason must be at least 10 characters').max(1000),
+    patientName: z.string().trim().min(2, 'Patient name is required').max(100),
+    patientId: z.string().trim().min(1, 'Student ID is required').max(50),
+    patientPhone: phoneField,
+    patientYear: z.string().trim().min(1, 'Year is required').max(20),
     idempotencyKey: z.string().uuid('Idempotency key must be a valid UUID')
   })
-  .refine(
-    (data) => new Date(data.leaveEnd) >= new Date(data.leaveStart),
-    {
-      message: 'Leave end date cannot be earlier than start date',
-      path: ['leaveEnd']
-    }
-  );
+  .refine((data) => new Date(data.leaveEnd) >= new Date(data.leaveStart), {
+    message: 'Leave end date cannot be earlier than start date',
+    path: ['leaveEnd']
+  });
 export type CreateMedicalRequestInput = z.infer<typeof CreateMedicalRequestSchema>;
 
 // Approval Decision Schema
-// When rejecting, a comment is required
 export const DecisionSchema = z
   .object({
     requestType: RequestTypeSchema,
@@ -98,6 +135,8 @@ export const DecisionSchema = z
     decision: DecisionTypeSchema,
     comment: z.string().max(500).optional().nullable(),
     expectedVersion: z.number().int().nonnegative(),
+    /** Admin only: decide on behalf of a named approval step. */
+    approverKey: z.string().max(120).optional().nullable(),
     idempotencyKey: z.string().uuid('Idempotency key must be a valid UUID')
   })
   .refine(
@@ -114,7 +153,7 @@ export const DecisionSchema = z
   );
 export type DecisionInput = z.infer<typeof DecisionSchema>;
 
-// Mark Event Completed Schema (by authorized reviewer like Student Counsellor)
+// Mark Event Completed Schema
 export const MarkCompletedSchema = z.object({
   requestId: z.string().uuid(),
   expectedVersion: z.number().int().nonnegative(),
@@ -127,20 +166,66 @@ export type MarkCompletedInput = z.infer<typeof MarkCompletedSchema>;
 export const CreateFacultySchema = z.object({
   email: z.string().email('Institutional email required').trim().toLowerCase(),
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-  dept: z.string().min(2, 'Department is required').max(50),
+  dept: z.string().min(2, 'Department is required').max(80),
+  empId: z.string().trim().max(50).optional().nullable(),
+  phone: phoneField.optional().nullable(),
+  displayName: z.string().trim().max(80).optional().nullable(),
   facultyDesignation: FacultyDesignationSchema,
-  initialPassword: z.string().min(8, 'Password must be at least 8 characters')
+  initialPassword: z.string().min(8, 'Password must be at least 8 characters').optional()
 });
 export type CreateFacultyInput = z.infer<typeof CreateFacultySchema>;
 
-// Admin Update Profile Status Schema
+// Admin Update Profile Schema (admin can edit every detail)
 export const UpdateProfileStatusSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.string().uuid().optional(),
   status: UserStatusSchema.optional(),
   role: UserRoleSchema.optional(),
-  facultyDesignation: FacultyDesignationSchema.optional().nullable()
+  facultyDesignation: FacultyDesignationSchema.optional().nullable(),
+  name: z.string().min(2).max(100).optional(),
+  dept: z.string().min(2).max(80).optional(),
+  phone: phoneField.optional().nullable(),
+  year: z.string().trim().max(20).optional().nullable(),
+  studentId: z.string().trim().max(50).optional().nullable(),
+  empId: z.string().trim().max(50).optional().nullable(),
+  displayName: z.string().trim().max(80).optional().nullable(),
+  teamName: z.string().trim().max(100).optional().nullable(),
+  counsellorId: z.string().uuid().optional().nullable(),
+  email: z.string().email().trim().toLowerCase().optional(),
+  password: z.string().min(8).optional()
 });
 export type UpdateProfileStatusInput = z.infer<typeof UpdateProfileStatusSchema>;
+
+// Admin approval hierarchy step
+export const ApprovalStepSchema = z.object({
+  requestType: RequestTypeSchema,
+  stepOrder: z.number().int().min(1).max(20),
+  approverKey: z.string().min(1).max(120),
+  callSign: z.string().min(1).max(80),
+  active: z.boolean().optional()
+});
+export type ApprovalStepInput = z.infer<typeof ApprovalStepSchema>;
+
+export const UpdateApprovalStepSchema = ApprovalStepSchema.partial().omit({ requestType: true });
+export type UpdateApprovalStepInput = z.infer<typeof UpdateApprovalStepSchema>;
+
+// Admin Excel import (rows are already header-mapped in the browser)
+export const ImportRowSchema = z.object({
+  name: z.string().trim().min(2, 'Name is required').max(100),
+  email: z.string().email('Valid email required').trim().toLowerCase(),
+  studentId: z.string().trim().max(50).optional().nullable(),
+  year: z.string().trim().max(20).optional().nullable(),
+  phone: z.string().trim().max(20).optional().nullable(),
+  dept: z.string().trim().max(80).optional().nullable(),
+  teamName: z.string().trim().max(100).optional().nullable(),
+  counsellor: z.string().trim().max(150).optional().nullable()
+});
+export type ImportRowInput = z.infer<typeof ImportRowSchema>;
+
+export const ImportStudentsSchema = z.object({
+  rows: z.array(ImportRowSchema).min(1, 'At least one row is required').max(500, 'Import at most 500 rows at a time'),
+  defaultPassword: z.string().min(8).max(72).optional()
+});
+export type ImportStudentsInput = z.infer<typeof ImportStudentsSchema>;
 
 // Pagination Query Schema
 export const PaginationQuerySchema = z.object({
