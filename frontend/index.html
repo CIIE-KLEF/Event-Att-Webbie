@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CIIE Portal</title>
-    <meta name="description" content="Student event permission and medical leave portal" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Student Requests &amp; Permissions · KL MDI&E</title>
+    <meta name="description" content="Student requests and permissions portal, MDIE department, KL University" />
+    <link rel="icon" type="image/webp" href="/logo.webp" />
     <script>
       // Theme flash prevention
       (function () {
-        var t = localStorage.theme;
-        if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        // Light mode is the default. Night mode applies only when chosen.
+        if (localStorage.theme === 'dark') {
           document.documentElement.classList.add('dark');
         }
       })();

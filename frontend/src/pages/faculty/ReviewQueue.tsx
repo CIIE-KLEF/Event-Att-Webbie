@@ -45,6 +45,7 @@ export function ReviewQueue() {
   const [activeItem, setActiveItem] = useState<QueueItem | null>(null);
   const [decision, setDecision] = useState<'approved' | 'rejected'>('approved');
   const [comment, setComment] = useState('');
+  const [publicResponse, setPublicResponse] = useState('');
   const queryClient = useQueryClient();
 
   const { data: approverData } = useQuery({
@@ -114,6 +115,7 @@ export function ReviewQueue() {
           requestId: activeItem.id,
           decision,
           comment: decision === 'rejected' ? comment : comment || null,
+          publicResponse: publicResponse.trim() || null,
           expectedVersion: activeItem.version,
           idempotencyKey
         })
@@ -125,6 +127,7 @@ export function ReviewQueue() {
       queryClient.invalidateQueries({ queryKey: ['review-detail'] });
       setActiveItem(null);
       setComment('');
+      setPublicResponse('');
       setDecision('approved');
     },
     onError: (err: unknown) => {
@@ -306,16 +309,18 @@ export function ReviewQueue() {
 
               <div className="flex gap-2 border-t border-line pt-3">
                 <Button
-                  variant={decision === 'approved' ? 'primary' : 'outline'}
+                  variant={decision === 'approved' ? 'success' : 'outline'}
                   size="sm"
                   onClick={() => setDecision('approved')}
+                  aria-pressed={decision === 'approved'}
                 >
                   Approve
                 </Button>
                 <Button
-                  variant={decision === 'rejected' ? 'destructive' : 'outline'}
+                  variant={decision === 'rejected' ? 'danger' : 'outline'}
                   size="sm"
                   onClick={() => setDecision('rejected')}
+                  aria-pressed={decision === 'rejected'}
                 >
                   Reject
                 </Button>
@@ -323,7 +328,7 @@ export function ReviewQueue() {
 
               <div>
                 <label htmlFor="decision-comment" className="label">
-                  {decision === 'rejected' ? 'Reason for rejection (required)' : 'Comment (optional)'}
+                  {decision === 'rejected' ? 'Internal reason (required)' : 'Internal note (optional)'}
                 </label>
                 <textarea
                   id="decision-comment"
@@ -334,9 +339,29 @@ export function ReviewQueue() {
                   className="w-full rounded-md border bg-background p-2 text-sm"
                   aria-invalid={decision === 'rejected' && comment.trim().length < 5}
                 />
+                <p className="mt-1 text-[11.5px] text-muted-foreground">
+                  Private. Only you can read this note. The student never sees it.
+                </p>
                 {decision === 'rejected' && comment.trim().length < 5 && (
                   <p className="field-error">A reason of at least 5 characters is required.</p>
                 )}
+              </div>
+
+              <div>
+                <label htmlFor="public-response" className="label">
+                  Note for the student (optional, visible)
+                </label>
+                <textarea
+                  id="public-response"
+                  rows={2}
+                  value={publicResponse}
+                  onChange={(e) => setPublicResponse(e.target.value)}
+                  placeholder="A short explanation the student may read."
+                  className="w-full rounded-md border bg-background p-2 text-sm"
+                />
+                <p className="mt-1 text-[11.5px] text-muted-foreground">
+                  This note appears on the student timeline. Do not copy the private note here.
+                </p>
               </div>
 
               <div className="flex justify-end gap-2 border-t pt-3">
@@ -344,6 +369,7 @@ export function ReviewQueue() {
                   Cancel
                 </Button>
                 <Button
+                  variant={decision === 'approved' ? 'success' : 'danger'}
                   disabled={decideMutation.isPending || (decision === 'rejected' && comment.trim().length < 5)}
                   onClick={() => decideMutation.mutate()}
                 >

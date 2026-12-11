@@ -15,11 +15,10 @@ import {
   MAX_MEDICAL_FILE_SIZE,
   MAX_EVENT_PROOF_FILE_SIZE,
   ALLOWED_EVENT_PROOF_MIMES,
-  MEDICAL_APPROVERS,
-  EVENT_APPROVERS,
   type Env
 } from '../config';
-import type { DecisionType, DocumentCategory, FacultyDesignation } from '@cii/shared';
+import { getResolvedSteps } from '../services/approvals';
+import type { DocumentCategory } from '@cii/shared';
 
 const documents = new Hono<{ Bindings: Env }>();
 
@@ -242,11 +241,19 @@ documents.get('/download/:id', requireAuth, async (c) => {
     authorized = true;
   }
 
-  if (profile.role === 'faculty' && profile.faculty_designation) {
-    if (docRecord.category === 'medical_proof') {
-      authorized = MEDICAL_APPROVERS.includes(profile.faculty_designation as FacultyDesignation);
-    } else if (docRecord.category === 'event_proof') {
-      authorized = EVENT_APPROVERS.includes(profile.faculty_designation as FacultyDesignation);
+  if (!authorized && profile.role === 'faculty') {
+    const requestType = docRecord.category === 'medical_proof' ? 'medical' : 'event';
+    const steps = await getResolvedSteps(c.env, requestType);
+    authorized = steps.some((s) => s.faculty_id === user.id);
+
+    // A counsellor may read the proof of a student assigned to them.
+    if (!authorized && profile.is_counsellor) {
+      const { data: owner } = await supabase
+        .from('profiles')
+        .select('counsellor_id')
+        .eq('id', docRecord.owner_id)
+        .single();
+      authorized = owner?.counsellor_id === user.id;
     }
   }
 

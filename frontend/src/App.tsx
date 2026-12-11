@@ -20,6 +20,10 @@ import { ManageUsers } from './pages/admin/ManageUsers';
 import { AllRequests } from './pages/admin/AllRequests';
 import { ImportStudents } from './pages/admin/ImportStudents';
 import { ApprovalSetup } from './pages/admin/ApprovalSetup';
+import { MfaChallengePage } from './pages/MfaChallenge';
+import { PasswordSetupPage } from './pages/onboarding/PasswordSetup';
+import { MfaSetupPage } from './pages/onboarding/MfaSetup';
+import { MyStudents } from './pages/faculty/MyStudents';
 
 // Lazy-load audit log to keep initial bundle small
 const LazyAuditLog = lazy(() => import('./pages/admin/AuditLog').then((m) => ({ default: m.AuditLog })));
@@ -50,6 +54,19 @@ function AuthGuard({ children, role }: { children: React.ReactNode; role?: 'stud
 
   if (!profile) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // The backend enforces this too. The redirect only keeps the screens in order.
+  if (profile.role === 'faculty') {
+    if (profile.must_change_password) {
+      return <Navigate to="/onboarding/password" replace />;
+    }
+    if (!profile.mfa_enabled) {
+      return <Navigate to="/onboarding/mfa" replace />;
+    }
+    if (!sessionStorage.getItem('mfaToken')) {
+      return <Navigate to="/mfa" replace />;
+    }
   }
 
   if (role && profile.role !== role) {
@@ -86,6 +103,9 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/mfa" element={<MfaChallengePage />} />
+        <Route path="/onboarding/password" element={<PasswordSetupPage />} />
+        <Route path="/onboarding/mfa" element={<MfaSetupPage />} />
 
         {/* Any signed-in role */}
         <Route
@@ -123,6 +143,7 @@ export default function App() {
           }
         >
           <Route path="/faculty/queue" element={<PageWrapper><ReviewQueue /></PageWrapper>} />
+          <Route path="/faculty/students" element={<PageWrapper><MyStudents /></PageWrapper>} />
           <Route path="/faculty/decided" element={<PageWrapper><MyDecisions /></PageWrapper>} />
           <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
           <Route path="/medical/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />

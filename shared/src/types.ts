@@ -1,6 +1,28 @@
 export type UserRole = 'student' | 'faculty' | 'admin';
 
-export type FacultyDesignation = 'student_counsellor' | 'laukya' | 'raju' | 'suresh' | 'general_faculty';
+/** Academic designation of a faculty member. */
+export type FacultyDesignation =
+  | 'professor'
+  | 'hod'
+  | 'assistant_professor'
+  | 'deputy_hod'
+  | 'associate_professor';
+
+export const FACULTY_DESIGNATIONS: FacultyDesignation[] = [
+  'professor',
+  'hod',
+  'assistant_professor',
+  'deputy_hod',
+  'associate_professor'
+];
+
+export const DESIGNATION_LABELS: Record<FacultyDesignation, string> = {
+  professor: 'Professor',
+  hod: 'HOD (Head of Department)',
+  assistant_professor: 'Assistant Professor',
+  deputy_hod: 'Deputy HOD',
+  associate_professor: 'Associate Professor'
+};
 
 export type UserStatus = 'active' | 'deactivated';
 
@@ -28,20 +50,34 @@ export interface TeamMember {
 export interface Profile {
   id: string;
   role: UserRole;
-  faculty_designation?: FacultyDesignation | null;
+  /** Academic designation. */
+  designation?: FacultyDesignation | null;
+  /** Legacy column kept for older rows. */
+  faculty_designation?: string | null;
+  is_counsellor?: boolean;
   status: UserStatus;
   name: string;
   dept: string;
   email?: string | null;
+  avatar_url?: string | null;
   display_name?: string | null;
+  emp_id?: string | null;
   student_id?: string | null;
   year?: string | null;
   phone?: string | null;
-  emp_id?: string | null;
   team_name?: string | null;
   counsellor_id?: string | null;
   counsellor_name?: string | null;
   counsellor_call_sign?: string | null;
+  counsellor_designation?: FacultyDesignation | null;
+  counsellor_dept?: string | null;
+  must_change_password?: boolean;
+  mfa_enabled?: boolean;
+  /** Worker-only fields. Never sent to the browser. */
+  mfa_secret?: string | null;
+  mfa_recovery_codes?: string[];
+  temp_password_expires_at?: string | null;
+  onboarding_completed_at?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -106,7 +142,10 @@ export interface Approval {
   approver_role: FacultyDesignation | null;
   approver_key?: string | null;
   decision: DecisionType;
+  /** Internal note. Visible only to the approver who wrote it. */
   comment: string | null;
+  /** Note the approver chose to show to the student. */
+  public_response?: string | null;
   decided_at: string;
 }
 
@@ -122,6 +161,7 @@ export interface ApprovalStep {
 }
 
 export interface ResolvedApproverStep extends ApprovalStep {
+  facility_id?: string | null;
   faculty_id: string | null;
   faculty_name: string | null;
   faculty_display_name: string | null;
@@ -133,8 +173,8 @@ export interface DocumentRecord {
   id: string;
   owner_id: string;
   request_type: RequestType;
-  request_id: string;
   category: DocumentCategory;
+  request_id: string;
   r2_key: string;
   sha256: string;
   size_bytes: number;
@@ -171,16 +211,21 @@ export interface DashboardStats {
   }>;
 }
 
+export interface AssignedStudent {
+  id: string;
+  name: string;
+  email: string | null;
+  dept: string;
+  student_id: string | null;
+  year: string | null;
+  phone: string | null;
+  team_name: string | null;
+  status: UserStatus;
+}
+
 export interface PaginationParams {
   limit?: number;
   cursor?: string;
   status?: RequestStatus;
   search?: string;
-}
-
-export interface PaginatedResponse<T> {
-  data: T[];
-  nextCursor: string | null;
-  hasMore: boolean;
-  total?: number;
 }

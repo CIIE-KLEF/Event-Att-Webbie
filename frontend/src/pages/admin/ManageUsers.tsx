@@ -8,9 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../..
 import { SkeletonList } from '../../components/common/Skeleton';
 import { Badge } from '../../components/ui/badge';
 import type { FacultyDesignation, Profile, UserRole, UserStatus } from '@shared/types';
+import { DESIGNATION_LABELS, FACULTY_DESIGNATIONS } from '@shared/types';
 
 interface UserItem extends Profile {
-  faculty_designation?: FacultyDesignation | null;
   status: UserStatus;
 }
 
@@ -18,23 +18,22 @@ interface FacultyLite {
   id: string;
   name: string;
   display_name: string | null;
-  faculty_designation: string | null;
+  designation: string | null;
+  is_counsellor: boolean;
   email: string | null;
 }
 
-const DESIGNATIONS: Array<{ value: FacultyDesignation; label: string }> = [
-  { value: 'student_counsellor', label: 'Student Counsellor' },
-  { value: 'laukya', label: 'Prof. Laukya' },
-  { value: 'raju', label: 'Prof. Raju' },
-  { value: 'suresh', label: 'Dr. Suresh' },
-  { value: 'general_faculty', label: 'General Faculty' }
-];
+const DESIGNATIONS: Array<{ value: FacultyDesignation; label: string }> = FACULTY_DESIGNATIONS.map((value) => ({
+  value,
+  label: DESIGNATION_LABELS[value]
+}));
 
 const emptyEdit = {
   name: '',
   email: '',
   role: 'student' as UserRole,
-  facultyDesignation: '' as FacultyDesignation | '',
+  designation: '' as FacultyDesignation | '',
+  isCounsellor: false,
   dept: '',
   phone: '',
   year: '',
@@ -79,12 +78,13 @@ export function ManageUsers() {
       email: string;
       name: string;
       dept: string;
-      facultyDesignation: FacultyDesignation;
+      designation: FacultyDesignation;
+      isCounsellor?: boolean;
       empId?: string;
       phone?: string;
       displayName?: string;
-    }): Promise<{ temporaryPassword?: string }> => {
-      return request<{ temporaryPassword?: string }>('/api/admin/faculty', {
+    }): Promise<{ temporaryPassword?: string; temporaryPasswordExpiresAt?: string }> => {
+      return request<{ temporaryPassword?: string; temporaryPasswordExpiresAt?: string }>('/api/admin/faculty', {
         method: 'POST',
         body: JSON.stringify(input)
       });
@@ -128,7 +128,22 @@ export function ManageUsers() {
   const [newEmpId, setNewEmpId] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newCallSign, setNewCallSign] = useState('');
-  const [newDesignation, setNewDesignation] = useState<FacultyDesignation>('general_faculty');
+  const [newDesignation, setNewDesignation] = useState<FacultyDesignation>('assistant_professor');
+  const [newIsCounsellor, setNewIsCounsellor] = useState(false);
+
+  const resetMfaMutation = useMutation({
+    mutationFn: async (id: string) =>
+      request<{ temporaryPassword: string; message: string }>(`/api/admin/users/${id}/mfa-reset`, {
+        method: 'POST'
+      }),
+    onSuccess: (res) => {
+      toast.success(`MFA reset. New temporary password: ${res.temporaryPassword}`, { duration: 15000 });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Could not reset MFA.');
+    }
+  });
 
   function submitNew() {
     if (!newEmail || !newName || !newDept) {
@@ -139,7 +154,8 @@ export function ManageUsers() {
       email: newEmail,
       name: newName,
       dept: newDept,
-      facultyDesignation: newDesignation,
+      designation: newDesignation,
+      isCounsellor: newIsCounsellor,
       empId: newEmpId || undefined,
       phone: newPhone || undefined,
       displayName: newCallSign || undefined
@@ -152,7 +168,8 @@ export function ManageUsers() {
       name: user.name || '',
       email: user.email || '',
       role: user.role,
-      facultyDesignation: user.faculty_designation || '',
+      designation: user.designation || '',
+      isCounsellor: !!user.is_counsellor,
       dept: user.dept || '',
       phone: user.phone || '',
       year: user.year || '',
@@ -172,7 +189,8 @@ export function ManageUsers() {
       name: form.name,
       email: form.email || undefined,
       role: form.role,
-      facultyDesignation: form.role === 'faculty' ? form.facultyDesignation || null : null,
+      designation: form.role === 'faculty' ? form.designation || null : null,
+      isCounsellor: form.isCounsellor,
       dept: form.dept,
       phone: form.phone || null,
       year: form.year || null,
@@ -199,7 +217,9 @@ export function ManageUsers() {
       <Card>
         <CardHeader>
           <CardTitle>Create faculty account</CardTitle>
-          <CardDescription>A temporary password is generated for the first login.</CardDescription>
+          <CardDescription>
+            A unique temporary password is generated. The faculty member must change it and set up MFA at first login.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -236,10 +256,18 @@ export function ManageUsers() {
                 ))}
               </select>
             </div>
-            <div className="sm:col-span-2">
+            <div>
               <label htmlFor="faculty-callsign" className="label">Call sign shown to students</label>
               <Input id="faculty-callsign" value={newCallSign} onChange={(e) => setNewCallSign(e.target.value)} placeholder="e.g. Student Counsellor" />
             </div>
+            <label className="flex items-center gap-2 pb-2 text-[13px] sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={newIsCounsellor}
+                onChange={(e) => setNewIsCounsellor(e.target.checked)}
+              />
+              This faculty member is a student counsellor
+            </label>
           </div>
           <Button onClick={submitNew} disabled={createMutation.isPending}>
             {createMutation.isPending ? 'Creating…' : 'Create account'}
@@ -273,14 +301,34 @@ export function ManageUsers() {
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{user.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {user.email || 'no email'} · {user.dept} · {user.role}
-                      {user.faculty_designation ? ` · ${user.faculty_designation.replace('_', ' ')}` : ''}
+                      {user.email || 'no email'} · {user.dept} ·                       {user.role}
+                      {user.designation
+                        ? ` · ${DESIGNATION_LABELS[user.designation]}`
+                        : ''}
+                      {user.is_counsellor ? ' · Counsellor' : ''}
                       {user.student_id ? ` · ID ${user.student_id}` : ''}
                       {user.team_name ? ` · ${user.team_name}` : ''}
+                      {user.role === 'faculty'
+                        ? ` · MFA ${user.mfa_enabled ? 'on' : 'not set'}`
+                        : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={user.status === 'active' ? 'success' : 'destructive'}>{user.status}</Badge>
+                    {user.role === 'faculty' && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={resetMfaMutation.isPending}
+                        onClick={() => {
+                          if (window.confirm('Reset MFA and issue a new temporary password for this faculty member?')) {
+                            resetMfaMutation.mutate(user.id);
+                          }
+                        }}
+                      >
+                        Reset MFA
+                      </Button>
+                    )}
                     <Button variant="outline" size="sm" onClick={() => openEdit(user)}>
                       Edit
                     </Button>
@@ -340,8 +388,8 @@ export function ManageUsers() {
                 <label htmlFor="edit-designation" className="label">Designation</label>
                 <select
                   id="edit-designation"
-                  value={form.facultyDesignation}
-                  onChange={(e) => setForm({ ...form, facultyDesignation: e.target.value as FacultyDesignation | '' })}
+                  value={form.designation}
+                  onChange={(e) => setForm({ ...form, designation: e.target.value as FacultyDesignation | '' })}
                   className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
                   disabled={form.role === 'student'}
                 >
@@ -351,6 +399,15 @@ export function ManageUsers() {
                   ))}
                 </select>
               </div>
+              <label className="flex items-center gap-2 pb-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  checked={form.isCounsellor}
+                  onChange={(e) => setForm({ ...form, isCounsellor: e.target.checked })}
+                  disabled={form.role === 'student'}
+                />
+                Student counsellor
+              </label>
               <div>
                 <label htmlFor="edit-dept" className="label">Department / branch</label>
                 <Input id="edit-dept" value={form.dept} onChange={(e) => setForm({ ...form, dept: e.target.value })} />

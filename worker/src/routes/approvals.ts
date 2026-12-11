@@ -93,7 +93,8 @@ approvals.post(
       p_decision: body.decision,
       p_comment: body.comment || null,
       p_expected_version: body.expectedVersion,
-      p_single_rejection_rejects: singleRejectionRejects
+      p_single_rejection_rejects: singleRejectionRejects,
+      p_public_response: body.publicResponse || null
     });
 
     if (error) {
@@ -153,10 +154,7 @@ approvals.post(
     // Check authorization: holders of the first event step (Student Counsellor) or Admin
     const steps = await getResolvedSteps(c.env, 'event');
     const firstStep = steps[0];
-    const isFirstStepHolder =
-      firstStep?.faculty_id === user.id ||
-      (!!firstStep && !firstStep.approver_key.startsWith('faculty:') &&
-        firstStep.approver_key === profile.faculty_designation);
+    const isFirstStepHolder = firstStep?.faculty_id === user.id;
 
     const isAuthorized = profile.role === 'admin' || isFirstStepHolder;
 

@@ -2,6 +2,7 @@ import type { Context, MiddlewareHandler, Next } from 'hono';
 import { getSupabase, verifySupabaseJwt } from '../services/db';
 import { logAudit } from '../services/audit';
 import { errorResponse } from '../utils/response';
+import { verifySessionToken } from '../services/mfa';
 import type { Env } from '../config';
 
 export interface AuthUser {
@@ -77,6 +78,26 @@ export const requireAuth: MiddlewareHandler<{ Bindings: Env }> = async (c, next)
   c.set('requestId', crypto.randomUUID());
 
   await next();
+};
+
+// Faculty must finish onboarding and pass MFA on every login before any
+// application route is reachable. Admin and student accounts pass through.
+export const requireOnboarding: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  const profile = c.get('profile');
+  if (!profile || profile.role !== 'faculty') {
+    return next();
+  }
+  if (profile.must_change_password) {
+    return errorResponse(c, 403, 'ONBOARDING_PASSWORD_REQUIRED', 'Create a permanent password before you continue.');
+  }
+  if (!profile.mfa_enabled) {
+    return errorResponse(c, 403, 'ONBOARDING_MFA_REQUIRED', 'Set up two-factor authentication before you continue.');
+  }
+  const payload = await verifySessionToken(c.env, c.req.header('X-MFA-Token'), 'mfa');
+  if (!payload || payload.sub !== profile.id) {
+    return errorResponse(c, 401, 'MFA_REQUIRED', 'Verify your authenticator code to continue.');
+  }
+  return next();
 };
 
 export function requireRole(...roles: string[]) {

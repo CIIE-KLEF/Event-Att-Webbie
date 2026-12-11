@@ -8,28 +8,23 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../..
 import { SkeletonList } from '../../components/common/Skeleton';
 import type { ApprovalStep, RequestType } from '@shared/types';
 
+import { DESIGNATION_LABELS } from '@shared/types';
+
 interface FacultyLite {
   id: string;
   name: string;
   display_name: string | null;
-  faculty_designation: string | null;
+  designation: string | null;
+  is_counsellor: boolean;
   email: string | null;
 }
-
-const DESIGNATION_OPTIONS = [
-  { value: 'student_counsellor', label: 'Student Counsellor' },
-  { value: 'laukya', label: 'Prof. Laukya' },
-  { value: 'raju', label: 'Prof. Raju' },
-  { value: 'suresh', label: 'Dr. Suresh' },
-  { value: 'general_faculty', label: 'General Faculty' }
-];
 
 const keyLabel = (key: string, faculty: FacultyLite[]) => {
   if (key.startsWith('faculty:')) {
     const f = faculty.find((x) => x.id === key.slice('faculty:'.length));
     return f ? `Faculty: ${f.name}` : key;
   }
-  return DESIGNATION_OPTIONS.find((d) => d.value === key)?.label || key;
+  return key;
 };
 
 export function ApprovalSetup() {
@@ -37,7 +32,7 @@ export function ApprovalSetup() {
   const [rows, setRows] = useState<Record<string, ApprovalStep>>({});
   const [newType, setNewType] = useState<RequestType>('event');
   const [newOrder, setNewOrder] = useState(1);
-  const [newKey, setNewKey] = useState('student_counsellor');
+  const [newKey, setNewKey] = useState('');
   const [newCallSign, setNewCallSign] = useState('');
 
   const { data, isLoading, isError } = useQuery({
@@ -128,18 +123,15 @@ export function ApprovalSetup() {
       onChange={(e) => onChange(e.target.value)}
       className="h-10 w-full rounded-md border border-line bg-card px-2 text-sm"
     >
-      <optgroup label="By designation">
-        {DESIGNATION_OPTIONS.map((d) => (
-          <option key={d.value} value={d.value}>{d.label}</option>
-        ))}
-      </optgroup>
-      {faculty.length > 0 && (
-        <optgroup label="One faculty member">
-          {faculty.map((f) => (
-            <option key={f.id} value={`faculty:${f.id}`}>{f.name}{f.email ? ` (${f.email})` : ''}</option>
-          ))}
-        </optgroup>
-      )}
+      <option value="">— Choose a faculty member —</option>
+      {faculty.map((f) => (
+        <option key={f.id} value={`faculty:${f.id}`}>
+          {f.name}
+          {f.designation ? ` · ${DESIGNATION_LABELS[f.designation as keyof typeof DESIGNATION_LABELS] || f.designation}` : ''}
+          {f.is_counsellor ? ' · Counsellor' : ''}
+          {f.email ? ` (${f.email})` : ''}
+        </option>
+      ))}
     </select>
   );
 
@@ -231,7 +223,7 @@ export function ApprovalSetup() {
       <Card>
         <CardHeader>
           <CardTitle>Add approval step</CardTitle>
-          <CardDescription>Use a designation, or pick one faculty member.</CardDescription>
+          <CardDescription>Pick the faculty member who holds this step.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-[1fr_80px_1fr_1fr_auto]">
           <div>

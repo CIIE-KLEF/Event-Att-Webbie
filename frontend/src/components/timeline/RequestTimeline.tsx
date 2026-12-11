@@ -63,9 +63,14 @@ export function RequestTimeline({ approvals, approvers, requestStatus }: Request
                 {statusText}
               </span>
             </div>
+            {approval?.public_response && (
+              <p className="mt-1.5 border-l-2 border-success/40 bg-success-soft px-3 py-2 text-[12.5px] leading-relaxed">
+                {approval.public_response}
+              </p>
+            )}
             {approval?.comment && (
               <p className="mt-1.5 border-l-2 border-line bg-muted/50 px-3 py-2 text-[12.5px] leading-relaxed text-muted-foreground">
-                {approval.comment}
+                Private note: {approval.comment}
               </p>
             )}
             <p className="mt-1 text-[11.5px] text-muted-foreground">

@@ -39,6 +39,8 @@ export async function request<T>(path: string, options: RequestInit = {}, tokenO
     Authorization: `Bearer ${token}`,
     ...((options.headers as Record<string, string>) || {})
   };
+  const mfaToken = sessionStorage.getItem('mfaToken');
+  if (mfaToken) headers['X-MFA-Token'] = mfaToken;
   if (options.body) {
     headers['Content-Type'] = 'application/json';
   }
@@ -57,7 +59,11 @@ export async function request<T>(path: string, options: RequestInit = {}, tokenO
 
   if (!res.ok) {
     const errBody = data as ApiError | null;
-    throw new ApiRequestError(res.status, errBody?.error?.code || 'UNKNOWN', errBody?.error?.message || res.statusText);
+    const code = errBody?.error?.code || 'UNKNOWN';
+    if (code === 'MFA_REQUIRED') {
+      sessionStorage.removeItem('mfaToken');
+    }
+    throw new ApiRequestError(res.status, code, errBody?.error?.message || res.statusText);
   }
 
   return data as T;

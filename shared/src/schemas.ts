@@ -2,11 +2,11 @@ import { z } from 'zod';
 
 export const UserRoleSchema = z.enum(['student', 'faculty', 'admin']);
 export const FacultyDesignationSchema = z.enum([
-  'student_counsellor',
-  'laukya',
-  'raju',
-  'suresh',
-  'general_faculty'
+  'professor',
+  'hod',
+  'assistant_professor',
+  'deputy_hod',
+  'associate_professor'
 ]);
 export const UserStatusSchema = z.enum(['active', 'deactivated']);
 export const RequestStatusSchema = z.enum([
@@ -57,6 +57,43 @@ export const PasswordUpdateSchema = z.object({
 });
 export type PasswordUpdateInput = z.infer<typeof PasswordUpdateSchema>;
 
+// Strong permanent password for faculty first-time onboarding.
+export const StrongPasswordSchema = z
+  .string()
+  .min(12, 'Use at least 12 characters')
+  .max(72, 'Use at most 72 characters')
+  .regex(/[a-z]/, 'Add a small letter')
+  .regex(/[A-Z]/, 'Add a capital letter')
+  .regex(/[0-9]/, 'Add a number')
+  .regex(/[^A-Za-z0-9]/, 'Add a symbol');
+
+export const OnboardingPasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Enter your temporary password'),
+    password: StrongPasswordSchema,
+    confirmPassword: z.string()
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: 'The passwords do not match',
+    path: ['confirmPassword']
+  })
+  .refine((data) => data.password !== data.currentPassword, {
+    message: 'Do not reuse the temporary password',
+    path: ['password']
+  });
+export type OnboardingPasswordInput = z.infer<typeof OnboardingPasswordSchema>;
+
+export const MfaCodeSchema = z.object({
+  code: z.string().trim().min(6, 'Enter the 6-digit code').max(20)
+});
+export type MfaCodeInput = z.infer<typeof MfaCodeSchema>;
+
+export const MfaChallengeSchema = z.object({
+  ticket: z.string().min(10),
+  code: z.string().trim().min(6).max(20)
+});
+export type MfaChallengeInput = z.infer<typeof MfaChallengeSchema>;
+
 // Student self-registration (email + password + name + student details)
 export const StudentRegisterSchema = z.object({
   email: z.string().email('Valid institutional email required').trim().toLowerCase(),
@@ -78,7 +115,13 @@ export const ProfileUpdateSchema = z.object({
   year: z.string().trim().max(20).optional().nullable(),
   studentId: z.string().trim().max(50).optional().nullable(),
   empId: z.string().trim().max(50).optional().nullable(),
-  displayName: z.string().trim().max(80).optional().nullable()
+  displayName: z.string().trim().max(80).optional().nullable(),
+  avatarUrl: z
+    .string()
+    .max(400000, 'The picture is too large')
+    .regex(/^data:image\/(png|jpeg|webp);base64,/, 'The picture must be a PNG, JPEG or WebP image')
+    .optional()
+    .nullable()
 });
 export type ProfileUpdateInput = z.infer<typeof ProfileUpdateSchema>;
 
@@ -133,7 +176,10 @@ export const DecisionSchema = z
     requestType: RequestTypeSchema,
     requestId: z.string().uuid(),
     decision: DecisionTypeSchema,
+    /** Private internal note. Only the author can read it later. */
     comment: z.string().max(500).optional().nullable(),
+    /** Optional note the approver chooses to show to the student. */
+    publicResponse: z.string().max(500).optional().nullable(),
     expectedVersion: z.number().int().nonnegative(),
     /** Admin only: decide on behalf of a named approval step. */
     approverKey: z.string().max(120).optional().nullable(),
@@ -170,7 +216,8 @@ export const CreateFacultySchema = z.object({
   empId: z.string().trim().max(50).optional().nullable(),
   phone: phoneField.optional().nullable(),
   displayName: z.string().trim().max(80).optional().nullable(),
-  facultyDesignation: FacultyDesignationSchema,
+  designation: FacultyDesignationSchema,
+  isCounsellor: z.boolean().optional(),
   initialPassword: z.string().min(8, 'Password must be at least 8 characters').optional()
 });
 export type CreateFacultyInput = z.infer<typeof CreateFacultySchema>;
@@ -180,7 +227,8 @@ export const UpdateProfileStatusSchema = z.object({
   userId: z.string().uuid().optional(),
   status: UserStatusSchema.optional(),
   role: UserRoleSchema.optional(),
-  facultyDesignation: FacultyDesignationSchema.optional().nullable(),
+  designation: FacultyDesignationSchema.optional().nullable(),
+  isCounsellor: z.boolean().optional(),
   name: z.string().min(2).max(100).optional(),
   dept: z.string().min(2).max(80).optional(),
   phone: phoneField.optional().nullable(),
@@ -191,6 +239,12 @@ export const UpdateProfileStatusSchema = z.object({
   teamName: z.string().trim().max(100).optional().nullable(),
   counsellorId: z.string().uuid().optional().nullable(),
   email: z.string().email().trim().toLowerCase().optional(),
+  avatarUrl: z
+    .string()
+    .max(400000, 'The picture is too large')
+    .regex(/^data:image\/(png|jpeg|webp);base64,/, 'The picture must be a PNG, JPEG or WebP image')
+    .optional()
+    .nullable(),
   password: z.string().min(8).optional()
 });
 export type UpdateProfileStatusInput = z.infer<typeof UpdateProfileStatusSchema>;
@@ -208,16 +262,21 @@ export type ApprovalStepInput = z.infer<typeof ApprovalStepSchema>;
 export const UpdateApprovalStepSchema = ApprovalStepSchema.partial().omit({ requestType: true });
 export type UpdateApprovalStepInput = z.infer<typeof UpdateApprovalStepSchema>;
 
-// Admin Excel import (rows are already header-mapped in the browser)
+// Admin Excel import. Rows are header-mapped in the browser, then
+// validated and classified again in the Worker.
 export const ImportRowSchema = z.object({
+  kind: z.enum(['student', 'faculty']).optional(),
   name: z.string().trim().min(2, 'Name is required').max(100),
   email: z.string().email('Valid email required').trim().toLowerCase(),
   studentId: z.string().trim().max(50).optional().nullable(),
+  empId: z.string().trim().max(50).optional().nullable(),
   year: z.string().trim().max(20).optional().nullable(),
   phone: z.string().trim().max(20).optional().nullable(),
   dept: z.string().trim().max(80).optional().nullable(),
   teamName: z.string().trim().max(100).optional().nullable(),
-  counsellor: z.string().trim().max(150).optional().nullable()
+  counsellor: z.string().trim().max(150).optional().nullable(),
+  designation: z.string().trim().max(40).optional().nullable(),
+  isCounsellor: z.boolean().optional()
 });
 export type ImportRowInput = z.infer<typeof ImportRowSchema>;
 

@@ -12,6 +12,8 @@ const buttonVariants = cva(
         secondary: 'bg-muted text-foreground hover:bg-muted/70',
         outline: 'border border-line bg-card text-foreground hover:border-foreground/25 hover:bg-muted/50',
         ghost: 'text-foreground hover:bg-muted/70',
+        success: 'bg-success text-white hover:bg-success/90 active:bg-success/90',
+        danger: 'bg-danger text-white hover:bg-danger/90 active:bg-danger/90',
         destructive: 'bg-accent-600 text-white hover:bg-accent-700 active:bg-accent-700'
       },
       size: {

@@ -16,21 +16,33 @@ profileRoutes.get('/', requireAuth, async (c) => {
   const user = c.get('authUser');
   let counsellorName: string | null = null;
   let counsellorCallSign: string | null = null;
+  let counsellorDesignation: string | null = null;
+  let counsellorDept: string | null = null;
 
   if (profile.role === 'student') {
     const counsellor = await getCounsellor(c.env, profile);
     if (counsellor) {
       counsellorName = counsellor.name;
       counsellorCallSign = counsellor.display_name || counsellor.name;
+      counsellorDesignation = counsellor.designation || null;
+      counsellorDept = counsellor.dept || null;
     }
   }
 
+  const { mfa_secret, mfa_recovery_codes, temp_password_digest, ...safeProfile } = profile as typeof profile & {
+    mfa_secret?: unknown;
+    mfa_recovery_codes?: unknown;
+    temp_password_digest?: unknown;
+  };
+
   return c.json({
     profile: {
-      ...profile,
+      ...safeProfile,
       email: profile.email || user.email,
       counsellor_name: counsellorName,
-      counsellor_call_sign: counsellorCallSign
+      counsellor_call_sign: counsellorCallSign,
+      counsellor_designation: counsellorDesignation,
+      counsellor_dept: counsellorDept
     }
   });
 });
@@ -49,6 +61,7 @@ profileRoutes.patch('/', requireAuth, zValidator('json', ProfileUpdateSchema), a
   if (body.year !== undefined) updates.year = body.year;
   if (body.studentId !== undefined) updates.student_id = body.studentId;
   if (body.empId !== undefined) updates.emp_id = body.empId;
+  if (body.avatarUrl !== undefined) updates.avatar_url = body.avatarUrl || null;
 
   if (body.displayName !== undefined) {
     if (profile.role === 'student') {
@@ -104,7 +117,7 @@ profileRoutes.get(
       return errorResponse(c, 403, 'FORBIDDEN', 'Admin access required.');
     }
     const faculty = await listFaculty(c.env);
-    const counsellors = faculty.filter((f) => f.faculty_designation === 'student_counsellor');
+    const counsellors = faculty.filter((f) => f.is_counsellor);
     return c.json({ data: counsellors });
   }
 );

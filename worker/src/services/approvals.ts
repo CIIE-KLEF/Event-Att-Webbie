@@ -6,7 +6,8 @@ export interface FacultyLite {
   id: string;
   name: string;
   display_name: string | null;
-  faculty_designation: string | null;
+  designation: string | null;
+  is_counsellor: boolean;
   phone: string | null;
   email: string | null;
 }
@@ -15,7 +16,7 @@ export async function listFaculty(env: Env): Promise<FacultyLite[]> {
   const supabase = getSupabase(env);
   const { data } = await supabase
     .from('profiles')
-    .select('id, name, display_name, faculty_designation, phone, email')
+    .select('id, name, display_name, designation, is_counsellor, phone, email')
     .in('role', ['faculty', 'admin'])
     .eq('status', 'active');
   return (data || []) as FacultyLite[];
@@ -45,8 +46,6 @@ export async function getResolvedSteps(
     if (key.startsWith('faculty:')) {
       const id = key.slice('faculty:'.length);
       holder = people.find((p) => p.id === id);
-    } else {
-      holder = people.find((p) => p.faculty_designation === key);
     }
     const shownName = holder?.display_name?.trim() || holder?.name || step.call_sign;
     return {
@@ -78,11 +77,6 @@ export async function resolveApproverKey(
   const direct = steps.find((s) => s.approver_key === `faculty:${profile.id}`);
   if (direct) return direct.approver_key;
 
-  if (profile.faculty_designation) {
-    const byRole = steps.find((s) => s.approver_key === profile.faculty_designation);
-    if (byRole) return byRole.approver_key;
-  }
-
   if (requestedKey) {
     const step = steps.find((s) => s.approver_key === requestedKey);
     if (step && step.faculty_id === profile.id) return step.approver_key;
@@ -98,7 +92,8 @@ export async function getCounsellor(env: Env, profile: Profile): Promise<Profile
     const { data } = await supabase
       .from('profiles')
       .select('*')
-      .eq('faculty_designation', 'student_counsellor')
+      .eq('is_counsellor', true)
+      .eq('role', 'faculty')
       .eq('status', 'active')
       .limit(1);
     return (data?.[0] as Profile) || null;

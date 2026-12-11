@@ -5,7 +5,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/button';
 import { Badge, statusBadgeVariant } from '../../components/ui/badge';
 import { SkeletonList } from '../../components/common/Skeleton';
-import type { DashboardStats } from '@shared/types';
+import type { DashboardStats, FacultyDesignation } from '@shared/types';
+import { DESIGNATION_LABELS } from '@shared/types';
 import { formatDateTime } from '../../lib/utils';
 
 export function StudentDashboard() {
@@ -28,11 +29,6 @@ export function StudentDashboard() {
           <p className="page-sub">
             Event permissions and medical leave, from request to final decision.
           </p>
-          {profile?.counsellor_call_sign && (
-            <p className="mt-2 text-[12.5px] text-muted-foreground">
-              Your counsellor: <span className="font-semibold text-foreground">{profile.counsellor_call_sign}</span>
-            </p>
-          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/new-event">
@@ -43,6 +39,32 @@ export function StudentDashboard() {
           </Link>
         </div>
       </header>
+
+      <section
+        aria-label="Your faculty counsellor"
+        className="border border-line bg-card px-5 py-4 shadow-dossier"
+      >
+        <p className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-primary-600">
+          Your faculty counsellor
+        </p>
+        {profile?.counsellor_name ? (
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <p className="font-display text-2xl tracking-tight">{profile.counsellor_name}</p>
+            {profile.counsellor_designation && (
+              <p className="text-[13px] font-medium text-muted-foreground">
+                {DESIGNATION_LABELS[profile.counsellor_designation as FacultyDesignation]}
+              </p>
+            )}
+            {profile.counsellor_dept && (
+              <p className="text-[13px] text-muted-foreground">· {profile.counsellor_dept}</p>
+            )}
+          </div>
+        ) : (
+          <p className="mt-1 text-[13.5px] text-muted-foreground">
+            No counsellor is assigned yet. The office will assign one.
+          </p>
+        )}
+      </section>
 
       <section aria-label="Request counts" className="grid grid-cols-2 border border-line bg-card sm:grid-cols-4">
         <CountCell label="Pending" value={data?.pendingCount} index={0} />

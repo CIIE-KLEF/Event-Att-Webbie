@@ -216,7 +216,7 @@ describe('CreateFacultySchema', () => {
       email: 'new.prof@ciie.edu.in',
       name: 'Dr. New Professor',
       dept: 'Mechanical Engineering',
-      facultyDesignation: 'laukya',
+      designation: 'associate_professor',
       initialPassword: 'TempPass123!'
     });
     expect(result.success).toBe(true);
@@ -227,7 +227,7 @@ describe('CreateFacultySchema', () => {
       email: 'new.prof@ciie.edu.in',
       name: 'Dr. New Professor',
       dept: 'Mechanical Engineering',
-      facultyDesignation: 'invalid_role',
+      designation: 'invalid_role',
       initialPassword: 'TempPass123!'
     });
     expect(result.success).toBe(false);

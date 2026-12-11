@@ -9,8 +9,10 @@ import type {
   Approval,
   DocumentRecord,
   ResolvedApproverStep,
-  TeamMember
+  TeamMember,
+  FacultyDesignation
 } from '@shared/types';
+import { DESIGNATION_LABELS } from '@shared/types';
 import { Badge, statusBadgeVariant } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
@@ -26,7 +28,14 @@ interface RequestDetailData {
     documents: DocumentRecord[];
   };
   approvers: ResolvedApproverStep[];
-  counsellor: { id: string; name: string; call_sign: string; email: string | null } | null;
+  counsellor: {
+    id: string;
+    name: string;
+    call_sign: string;
+    designation: FacultyDesignation | null;
+    dept: string | null;
+    email: string | null;
+  } | null;
 }
 
 const MAX_SIZE = 3 * 1024 * 1024;
@@ -171,7 +180,13 @@ export function RequestDetailPage() {
         <CardHeader>
           <CardTitle>{isEvent ? 'Student and team' : 'Student details'}</CardTitle>
           <CardDescription>
-            {data.counsellor ? `Counsellor: ${data.counsellor.call_sign}` : 'No counsellor assigned yet'}
+            {data.counsellor
+              ? `Counsellor: ${data.counsellor.call_sign}${
+                  data.counsellor.designation
+                    ? ` · ${DESIGNATION_LABELS[data.counsellor.designation]}`
+                    : ''
+                }`
+              : 'No counsellor assigned yet'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

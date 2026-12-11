@@ -6,7 +6,8 @@ import {
   PaginationQuerySchema,
   ApprovalStepSchema,
   UpdateApprovalStepSchema,
-  ImportStudentsSchema
+  ImportStudentsSchema,
+  FacultyDesignationSchema
 } from '@cii/shared';
 import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
@@ -17,6 +18,13 @@ import { listFaculty } from '../services/approvals';
 import type { Env } from '../config';
 
 const admin = new Hono<{ Bindings: Env }>();
+
+// Strong, unique temporary password for a new faculty account.
+function generateTemporaryPassword(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  const raw = Array.from(bytes, (b) => b.toString(36)).join('').slice(0, 8);
+  return `Ciie#${raw}${Math.floor(Math.random() * 90 + 10)}aA`;
+}
 
 admin.get(
   '/users',
@@ -49,7 +57,7 @@ admin.get(
     const nextCursor = data && data.length === limit ? data[data.length - 1].created_at : null;
 
     return c.json({
-      data: data || [],
+      data: (data || []).map(({ mfa_secret, mfa_recovery_codes, temp_password_digest, ...rest }) => rest),
       nextCursor,
       hasMore: !!nextCursor
     });
@@ -68,7 +76,8 @@ admin.post(
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
 
-    const finalPassword = body.initialPassword || `Ciie-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const finalPassword = body.initialPassword || generateTemporaryPassword();
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
 
     const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
       email: body.email,
@@ -84,7 +93,10 @@ admin.post(
     const { error: profileErr } = await supabase.from('profiles').insert({
       id: userData.user.id,
       role: 'faculty',
-      faculty_designation: body.facultyDesignation,
+      designation: body.designation,
+      is_counsellor: body.isCounsellor ?? false,
+      must_change_password: true,
+      temp_password_expires_at: expiresAt,
       status: 'active',
       name: body.name,
       dept: body.dept,
@@ -106,11 +118,19 @@ admin.post(
       'profiles',
       userData.user.id,
       null,
-      { role: 'faculty', designation: body.facultyDesignation, name: body.name, dept: body.dept },
+      { role: 'faculty', designation: body.designation, name: body.name, dept: body.dept },
       c.req.header('CF-Connecting-IP') || ''
     );
 
-    return c.json({ success: true, message: `Faculty account created for ${body.email}`, temporaryPassword: finalPassword }, 201);
+    return c.json(
+      {
+        success: true,
+        message: `Faculty account created for ${body.email}`,
+        temporaryPassword: finalPassword,
+        temporaryPasswordExpiresAt: expiresAt
+      },
+      201
+    );
   }
 );
 
@@ -136,7 +156,8 @@ admin.patch(
     };
     if (body.status !== undefined) updates.status = body.status;
     if (body.role !== undefined) updates.role = body.role;
-    if (body.facultyDesignation !== undefined) updates.faculty_designation = body.facultyDesignation;
+    if (body.designation !== undefined) updates.designation = body.designation;
+    if (body.isCounsellor !== undefined) updates.is_counsellor = body.isCounsellor;
     if (body.name !== undefined) updates.name = body.name;
     if (body.dept !== undefined) updates.dept = body.dept;
     if (body.phone !== undefined) updates.phone = body.phone;
@@ -144,6 +165,7 @@ admin.patch(
     if (body.studentId !== undefined) updates.student_id = body.studentId;
     if (body.empId !== undefined) updates.emp_id = body.empId;
     if (body.displayName !== undefined) updates.display_name = body.displayName || null;
+    if (body.avatarUrl !== undefined) updates.avatar_url = body.avatarUrl || null;
     if (body.teamName !== undefined) updates.team_name = body.teamName;
     if (body.counsellorId !== undefined) updates.counsellor_id = body.counsellorId;
     if (body.email !== undefined && body.email !== existing.email) updates.email = body.email;
@@ -185,7 +207,12 @@ admin.patch(
       c.req.header('CF-Connecting-IP') || ''
     );
 
-    return c.json({ success: true, user: updated });
+    const { mfa_secret, mfa_recovery_codes, temp_password_digest, ...safeUser } = updated as typeof updated & {
+      mfa_secret?: unknown;
+      mfa_recovery_codes?: unknown;
+      temp_password_digest?: unknown;
+    };
+    return c.json({ success: true, user: safeUser });
   }
 );
 
@@ -367,6 +394,56 @@ admin.delete('/approval-steps/:id', requireAuth, requireRole('admin'), async (c)
   await supabase.from('approval_steps').delete().eq('id', id);
   await logAudit(c.env, adminUser.id, 'DELETE_APPROVAL_STEP', 'approval_steps', id, existing, null);
   return c.json({ success: true });
+});
+
+// Secure, auditable MFA reset. The faculty member must enrol again.
+admin.post('/users/:id/mfa-reset', requireAuth, requireRole('admin'), async (c) => {
+  const adminUser = c.get('authUser');
+  const userId = c.req.param('id');
+  const supabase = getSupabase(c.env);
+
+  const { data: existing } = await supabase.from('profiles').select('*').eq('id', userId).single();
+  if (!existing || existing.role !== 'faculty') {
+    return errorResponse(c, 404, 'NOT_FOUND', 'Faculty user not found.');
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+
+  const { error: authErr } = await supabase.auth.admin.updateUserById(userId, {
+    password: temporaryPassword
+  });
+  if (authErr) {
+    return errorResponse(c, 400, 'AUTH_UPDATE_FAILED', authErr.message || 'Could not reset the login.');
+  }
+
+  await supabase
+    .from('profiles')
+    .update({
+      mfa_enabled: false,
+      mfa_secret: null,
+      mfa_enrolled_at: null,
+      mfa_recovery_codes: [],
+      must_change_password: true,
+      temp_password_expires_at: expiresAt,
+      onboarding_completed_at: null,
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', userId);
+
+  await logAudit(c.env, adminUser.id, 'FACULTY_MFA_RESET', 'profiles', userId, {
+    mfa_enabled: existing.mfa_enabled
+  }, {
+    mfa_enabled: false,
+    temporaryPasswordIssued: true
+  });
+
+  return c.json({
+    success: true,
+    temporaryPassword,
+    temporaryPasswordExpiresAt: expiresAt,
+    message: 'MFA reset. Give the faculty member the new temporary password.'
+  });
 });
 
 // ---------------------------------------------------------------------------

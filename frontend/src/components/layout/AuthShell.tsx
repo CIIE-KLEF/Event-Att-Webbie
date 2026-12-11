@@ -13,13 +13,13 @@ const facts = [
 export function AuthShell({ children }: AuthShellProps) {
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-primary-700 px-12 py-12 text-white lg:flex">
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-white/10" aria-hidden="true" />
+      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-line bg-card px-12 py-12 lg:flex">
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-line" aria-hidden="true" />
         <div className="flex items-center gap-3.5">
-          <span className="seal h-11 w-11 text-xl">C</span>
+          <img src="/logo.webp" alt="KL MDI&E" className="h-10 w-auto" />
           <div>
-            <p className="font-display text-xl leading-none tracking-tight">CIIE Portal</p>
-            <p className="mt-1.5 text-[12px] text-white/55">KLE Technological University</p>
+            <p className="font-display text-xl leading-tight tracking-tight">Student Requests &amp; Permissions</p>
+            <p className="mt-1 text-[12px] text-muted-foreground">MDIE department, KL University</p>
           </div>
         </div>
 
@@ -27,23 +27,23 @@ export function AuthShell({ children }: AuthShellProps) {
           <h1 className="font-display text-[42px] leading-[1.08] tracking-tightest">
             Requests, recorded and decided.
           </h1>
-          <p className="mt-5 text-[15px] leading-relaxed text-white/65">
+          <p className="mt-5 text-[15px] leading-relaxed text-muted-foreground">
             One place for students to ask, for faculty to decide, and for the office to keep the
             record straight.
           </p>
 
-          <dl className="mt-10 border-t border-white/15">
+          <dl className="mt-10 border-t border-line">
             {facts.map(([term, detail]) => (
-              <div key={term} className="grid grid-cols-[136px_1fr] gap-4 border-b border-white/15 py-4">
-                <dt className="text-[13px] font-semibold text-white/90">{term}</dt>
-                <dd className="text-[13px] leading-relaxed text-white/60">{detail}</dd>
+              <div key={term} className="grid grid-cols-[136px_1fr] gap-4 border-b border-line py-4">
+                <dt className="text-[13px] font-semibold">{term}</dt>
+                <dd className="text-[13px] leading-relaxed text-muted-foreground">{detail}</dd>
               </div>
             ))}
           </dl>
         </div>
 
-        <p className="max-w-sm text-[12px] leading-relaxed text-white/40">
-          Centre for Innovation, Incubation and Entrepreneurship
+        <p className="max-w-sm text-[12px] leading-relaxed text-muted-foreground">
+          Multi-Disciplinary Innovation and Entrepreneurship, KL University
         </p>
       </aside>
 
@@ -53,10 +53,10 @@ export function AuthShell({ children }: AuthShellProps) {
         </div>
         <div className="w-full max-w-[380px]">
           <div className="mb-9 flex items-center gap-3 lg:hidden">
-            <span className="seal h-10 w-10 text-lg">C</span>
+            <img src="/logo.webp" alt="KL MDI&E" className="h-8 w-auto" />
             <div>
-              <p className="font-display text-lg leading-none tracking-tight">CIIE Portal</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">KLE Technological University</p>
+              <p className="font-display text-[15px] leading-tight tracking-tight">Student Requests &amp; Permissions</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">MDIE department, KL University</p>
             </div>
           </div>
           {children}

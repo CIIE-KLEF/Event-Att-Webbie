@@ -8,6 +8,13 @@ export interface AuthUser {
   email: string;
 }
 
+export interface LoginResult {
+  onboardingRequired?: 'password' | 'mfa';
+  mfaRequired?: boolean;
+  mfaTicket?: string;
+  mfaToken?: string;
+}
+
 export function useAuth() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,7 +57,7 @@ export function useAuth() {
     };
   }, []);
 
-  async function login(email: string, password: string, turnstileToken?: string) {
+  async function login(email: string, password: string, turnstileToken?: string): Promise<LoginResult> {
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password
@@ -58,16 +65,31 @@ export function useAuth() {
     if (error || !data.session) {
       throw new Error(error?.message || 'Login failed');
     }
-    // Also hit Worker login for audit + Turnstile verification
-    await request('/api/auth/login', {
+
+    // The Worker runs the onboarding and MFA gate and issues the MFA token.
+    const result = await request<LoginResult>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password, turnstileToken })
-    }).catch(() => {
-      // Worker login is best-effort audit; Supabase session is source of truth
     });
+
+    sessionStorage.removeItem('mfaToken');
+    sessionStorage.removeItem('mfaTicket');
+    if (result.mfaToken) sessionStorage.setItem('mfaToken', result.mfaToken);
+    if (result.mfaTicket) sessionStorage.setItem('mfaTicket', result.mfaTicket);
+
+    try {
+      const me = await request<{ profile: Profile }>('/api/auth/me');
+      setProfile(me.profile);
+    } catch {
+      setProfile(null);
+    }
+
+    return result;
   }
 
   async function logout() {
+    sessionStorage.removeItem('mfaToken');
+    sessionStorage.removeItem('mfaTicket');
     await supabase.auth.signOut();
     setProfile(null);
   }

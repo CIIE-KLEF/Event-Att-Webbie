@@ -136,7 +136,7 @@ requests.get('/', requireAuth, zValidator('query', PaginationQuerySchema), async
   // Event requests query
   let eQuery = supabase
     .from('event_requests')
-    .select('*, profiles!student_id(name, dept)')
+    .select('*, profiles!student_id(name, dept, student_id, year, phone)')
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -144,7 +144,7 @@ requests.get('/', requireAuth, zValidator('query', PaginationQuerySchema), async
   // Medical requests query
   let mQuery = supabase
     .from('medical_requests')
-    .select('*, profiles!student_id(name, dept)')
+    .select('*, profiles!student_id(name, dept, student_id, year, phone)')
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -153,9 +153,9 @@ requests.get('/', requireAuth, zValidator('query', PaginationQuerySchema), async
     eQuery = eQuery.eq('student_id', user.id);
     mQuery = mQuery.eq('student_id', user.id);
   } else if (profile.role === 'faculty') {
-    // If faculty is not an authorized medical approver, exclude medical requests
-    const designation = profile.faculty_designation;
-    const canViewMedical = designation && ['student_counsellor', 'raju', 'suresh'].includes(designation);
+    // A faculty member sees medical requests only when they hold a medical step.
+    const medicalSteps = await getResolvedSteps(c.env, 'medical');
+    const canViewMedical = medicalSteps.some((s) => s.faculty_id === user.id);
     if (!canViewMedical) {
       mQuery = mQuery.eq('id', '00000000-0000-0000-0000-000000000000'); // Return empty for medical
     }
@@ -183,17 +183,36 @@ requests.get('/', requireAuth, zValidator('query', PaginationQuerySchema), async
       ...r,
       request_type: 'event',
       student_name: r.profiles?.name,
-      student_dept: r.profiles?.dept
+      student_dept: r.profiles?.dept,
+      approvals: [] as any[]
     })),
     ...(mRes.data || []).map((r) => ({
       ...r,
       request_type: 'medical',
       student_name: r.profiles?.name,
-      student_dept: r.profiles?.dept
+      student_dept: r.profiles?.dept,
+      approvals: [] as any[]
     }))
   ]
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
     .slice(0, limit);
+
+  // Attach decisions. An internal comment is only sent to its author.
+  if (items.length > 0) {
+    const { data: approvalsData } = await supabase
+      .from('approvals')
+      .select('*')
+      .in('request_id', items.map((i) => i.id));
+
+    for (const item of items) {
+      item.approvals = (approvalsData || [])
+        .filter((a) => a.request_id === item.id && a.request_type === item.request_type)
+        .map((a) => ({
+          ...a,
+          comment: a.approver_id === user.id ? a.comment : null
+        }));
+    }
+  }
 
   const nextCursor = items.length === limit ? items[items.length - 1].created_at : null;
 
@@ -359,8 +378,8 @@ requests.get('/:type/:id', requireAuth, async (c) => {
   }
 
   if (profile.role === 'faculty' && type === 'medical') {
-    const designation = profile.faculty_designation;
-    if (!designation || !['student_counsellor', 'raju', 'suresh'].includes(designation)) {
+    const medicalSteps = await getResolvedSteps(c.env, 'medical');
+    if (!medicalSteps.some((s) => s.faculty_id === user.id)) {
       return errorResponse(c, 403, 'FORBIDDEN', 'You are not an authorized reviewer for medical leaves.');
     }
   }
@@ -373,9 +392,11 @@ requests.get('/:type/:id', requireAuth, async (c) => {
     .eq('request_id', id)
     .order('decided_at', { ascending: true });
 
+  // Private notes stay with their author. Everyone else gets null.
   const approvals = (approvalsData || []).map((a) => ({
     ...a,
-    approver_name: a.profiles?.name
+    approver_name: a.profiles?.name,
+    comment: a.approver_id === user.id ? a.comment : null
   }));
 
   // Fetch documents
@@ -390,29 +411,51 @@ requests.get('/:type/:id', requireAuth, async (c) => {
   const approvers = await getResolvedSteps(c.env, type);
 
   // The counsellor assigned to this student.
-  let counsellor: { id: string; name: string; call_sign: string; email: string | null } | null = null;
+  let counsellor: {
+    id: string;
+    name: string;
+    call_sign: string;
+    designation: string | null;
+    dept: string | null;
+    email: string | null;
+  } | null = null;
   const studentProfile = requestRecord.profiles as
     | { counsellor_id?: string | null; name?: string; dept?: string }
     | null;
   if (studentProfile?.counsellor_id) {
     const { data: c } = await supabase
       .from('profiles')
-      .select('id, name, display_name, email')
+      .select('id, name, display_name, designation, dept, email')
       .eq('id', studentProfile.counsellor_id)
       .single();
     if (c) {
-      counsellor = { id: c.id, name: c.name, call_sign: c.display_name || c.name, email: c.email };
+      counsellor = {
+        id: c.id,
+        name: c.name,
+        call_sign: c.display_name || c.name,
+        designation: c.designation,
+        dept: c.dept,
+        email: c.email
+      };
     }
   }
   if (!counsellor) {
     const { data: c } = await supabase
       .from('profiles')
-      .select('id, name, display_name, email')
-      .eq('faculty_designation', 'student_counsellor')
+      .select('id, name, display_name, designation, dept, email')
+      .eq('is_counsellor', true)
+      .eq('role', 'faculty')
       .eq('status', 'active')
       .limit(1);
     if (c?.[0]) {
-      counsellor = { id: c[0].id, name: c[0].name, call_sign: c[0].display_name || c[0].name, email: c[0].email };
+      counsellor = {
+        id: c[0].id,
+        name: c[0].name,
+        call_sign: c[0].display_name || c[0].name,
+        designation: c[0].designation,
+        dept: c[0].dept,
+        email: c[0].email
+      };
     }
   }
 

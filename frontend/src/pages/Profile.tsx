@@ -9,13 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../co
 import { SkeletonList } from '../components/common/Skeleton';
 import type { Profile } from '@shared/types';
 
-const DESIGNATION_LABELS: Record<string, string> = {
-  student_counsellor: 'Student Counsellor',
-  laukya: 'Prof. Laukya',
-  raju: 'Prof. Raju',
-  suresh: 'Dr. Suresh',
-  general_faculty: 'General Faculty'
-};
+import { DESIGNATION_LABELS } from '@shared/types';
 
 export function ProfilePage() {
   const { profile } = useAuth();
@@ -27,8 +21,47 @@ export function ProfilePage() {
     year: '',
     studentId: '',
     empId: '',
-    displayName: ''
+    displayName: '',
+    avatarUrl: ''
   });
+
+  function pickPicture(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose a PNG, JPEG or WebP image.');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      toast.error('Use an image smaller than 8 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const scale = Math.max(size / img.width, size / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        if (dataUrl.length > 350000) {
+          toast.error('The picture is too large. Try a smaller image.');
+          return;
+        }
+        setForm((f) => ({ ...f, avatarUrl: dataUrl }));
+        toast.success('Picture ready. Save your profile to keep it.');
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ['own-profile'],
@@ -45,7 +78,8 @@ export function ProfilePage() {
         year: p.year || '',
         studentId: p.student_id || '',
         empId: p.emp_id || '',
-        displayName: p.display_name || ''
+        displayName: p.display_name || '',
+        avatarUrl: p.avatar_url || ''
       });
     }
   }, [data]);
@@ -61,12 +95,14 @@ export function ProfilePage() {
           year: form.year || null,
           studentId: form.studentId || null,
           empId: form.empId || null,
-          displayName: form.displayName || null
+          displayName: form.displayName || null,
+          avatarUrl: form.avatarUrl || null
         })
       }),
     onSuccess: () => {
       toast.success('Profile saved.');
       queryClient.invalidateQueries({ queryKey: ['own-profile'] });
+      setTimeout(() => window.location.reload(), 300);
     },
     onError: (err: unknown) => {
       toast.error(err instanceof ApiRequestError ? err.message : 'Could not save your profile.');
@@ -90,7 +126,14 @@ export function ProfilePage() {
       {isStudent && p?.counsellor_call_sign && (
         <div className="border border-primary-500/20 bg-primary-50 px-5 py-4">
           <p className="text-[12px] font-semibold text-primary-600">Your assigned counsellor</p>
-          <p className="mt-1 font-display text-lg">{p.counsellor_call_sign}</p>
+          <p className="mt-1 font-display text-lg">{p.counsellor_name || p.counsellor_call_sign}</p>
+          <p className="text-[12.5px] text-muted-foreground">
+            {p.counsellor_designation
+              ? DESIGNATION_LABELS[p.counsellor_designation]
+              : ''}
+            {p.counsellor_designation && p.counsellor_dept ? ' · ' : ''}
+            {p.counsellor_dept || ''}
+          </p>
         </div>
       )}
 
@@ -100,6 +143,41 @@ export function ProfilePage() {
           <CardDescription>{p?.email || profile?.email} · {p?.role}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
+          <div className="flex items-center gap-4 sm:col-span-2">
+            {form.avatarUrl ? (
+              <img
+                src={form.avatarUrl}
+                alt="Your profile picture"
+                className="h-20 w-20 rounded-full object-cover ring-1 ring-line"
+              />
+            ) : (
+              <span className="flex h-20 w-20 items-center justify-center rounded-full bg-muted font-display text-2xl text-muted-foreground">
+                {form.name?.slice(0, 1).toUpperCase() || 'U'}
+              </span>
+            )}
+            <div className="space-y-2">
+              <label htmlFor="profile-picture" className="label mb-0">Profile picture</label>
+              <input
+                id="profile-picture"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={pickPicture}
+                className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary-600 file:px-3 file:py-1.5 file:text-sm file:text-white"
+              />
+              <p className="text-[11.5px] text-muted-foreground">
+                The portal crops it to a square. Maximum 8 MB.
+              </p>
+              {form.avatarUrl && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setForm({ ...form, avatarUrl: '' })}
+                >
+                  Remove picture
+                </Button>
+              )}
+            </div>
+          </div>
           <div>
             <label htmlFor="profile-name" className="label">Full name</label>
             <Input id="profile-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -140,7 +218,7 @@ export function ProfilePage() {
                 <label htmlFor="profile-designation" className="label">Designation</label>
                 <Input
                   id="profile-designation"
-                  value={DESIGNATION_LABELS[p?.faculty_designation || ''] || p?.faculty_designation || '—'}
+                  value={p?.designation ? DESIGNATION_LABELS[p.designation] : '—'}
                   disabled
                 />
               </div>

@@ -40,9 +40,25 @@ export function LoginPage() {
         : Promise.resolve(undefined);
 
       const t = await token;
-      await login(values.email, values.password, t);
+      const result = await login(values.email, values.password, t);
+
+      if (result.onboardingRequired === 'password') {
+        toast.info('Create a permanent password to continue.');
+        navigate('/onboarding/password', { replace: true });
+        return;
+      }
+      if (result.onboardingRequired === 'mfa') {
+        toast.info('Set up two-factor authentication to continue.');
+        navigate('/onboarding/mfa', { replace: true });
+        return;
+      }
+      if (result.mfaRequired) {
+        navigate('/mfa', { replace: true });
+        return;
+      }
+
       toast.success('Signed in successfully.');
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       const message = err instanceof ApiRequestError ? err.message : 'Login failed. Please check your credentials.';
       toast.error(message);

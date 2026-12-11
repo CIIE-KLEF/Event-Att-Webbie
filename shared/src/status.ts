@@ -1,33 +1,30 @@
-import type { FacultyDesignation, RequestStatus } from './types';
+import type { RequestStatus } from './types';
 
-// Pure mirror of supabase/migrations/20260301000002_functions.sql derive functions.
-// Keep in sync with the SQL when changing workflow rules.
-
-export const EVENT_APPROVERS: FacultyDesignation[] = ['student_counsellor', 'laukya', 'raju'];
-export const MEDICAL_APPROVERS: FacultyDesignation[] = ['student_counsellor', 'raju', 'suresh'];
+// Pure mirror of the current approval workflow. Each approval step key must
+// approve. The Worker reads the live step list from the approval_steps table.
 
 export interface ApprovalDecision {
-  approver_role: FacultyDesignation;
+  approver_key: string;
   decision: 'approved' | 'rejected';
 }
 
 export function deriveEventStatus(
   approvals: ApprovalDecision[],
   hasProof: boolean,
-  currentStatus: RequestStatus
+  currentStatus: RequestStatus,
+  requiredApprovals = 3
 ): RequestStatus {
   if (currentStatus === 'Completed') return 'Completed';
-
   if (approvals.some((a) => a.decision === 'rejected')) return 'Rejected';
 
-  const approvedRoles = new Set(
-    approvals.filter((a) => a.decision === 'approved' && EVENT_APPROVERS.includes(a.approver_role)).map((a) => a.approver_role)
+  const approvedKeys = new Set(
+    approvals.filter((a) => a.decision === 'approved').map((a) => a.approver_key)
   );
 
-  if (approvedRoles.size >= EVENT_APPROVERS.length) {
+  if (approvedKeys.size >= requiredApprovals) {
     return hasProof ? 'Proof Pending' : 'Approved';
   }
-  if (approvedRoles.size > 0) return 'Partially Approved';
+  if (approvedKeys.size > 0) return 'Partially Approved';
   return 'Pending';
 }
 
@@ -35,9 +32,7 @@ export function deriveMedicalStatus(
   approvals: ApprovalDecision[],
   singleRejectionRejects: boolean
 ): RequestStatus {
-  const eligible = approvals.filter((a) => MEDICAL_APPROVERS.includes(a.approver_role));
-
-  if (eligible.some((a) => a.decision === 'approved')) return 'Approved';
-  if (eligible.some((a) => a.decision === 'rejected') && singleRejectionRejects) return 'Rejected';
+  if (approvals.some((a) => a.decision === 'approved')) return 'Approved';
+  if (approvals.some((a) => a.decision === 'rejected') && singleRejectionRejects) return 'Rejected';
   return 'Pending';
 }

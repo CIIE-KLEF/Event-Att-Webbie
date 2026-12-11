@@ -7,19 +7,19 @@
 @layer base {
   :root {
     color-scheme: light;
-    --bg: 241 243 238;
-    --surface: 255 255 254;
-    --ink: 22 32 44;
-    --muted: 230 234 226;
-    --muted-fg: 91 102 114;
-    --line: 212 218 209;
+    --bg: 247 249 252;
+    --surface: 255 255 255;
+    --ink: 30 41 59;
+    --muted: 241 245 249;
+    --muted-fg: 100 116 139;
+    --line: 226 232 240;
 
-    --primary-50: 238 242 247;
-    --primary-100: 219 227 236;
-    --primary-500: 43 68 103;
-    --primary-600: 27 47 74;
-    --primary-700: 20 36 61;
-    --primary-900: 13 25 41;
+    --primary-50: 239 246 255;
+    --primary-100: 219 234 254;
+    --primary-500: 59 130 246;
+    --primary-600: 37 99 235;
+    --primary-700: 29 78 216;
+    --primary-900: 30 58 138;
 
     --accent-50: 251 237 239;
     --accent-100: 246 217 221;

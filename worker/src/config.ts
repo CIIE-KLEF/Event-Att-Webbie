@@ -34,12 +34,8 @@ export interface Env {
   RATE_LIMITS: KVNamespace;
 }
 
-import type { FacultyDesignation } from '@cii/shared';
-
-// Default approvers. The live order is read from the approval_steps table,
-// which an administrator can edit in the portal.
-export const MEDICAL_APPROVERS: FacultyDesignation[] = ['student_counsellor', 'raju', 'suresh'];
-export const EVENT_APPROVERS: FacultyDesignation[] = ['student_counsellor', 'laukya', 'raju'];
+// The live approval order is read from the approval_steps table, which an
+// administrator edits in the portal.
 export const MAX_UPLOAD_FILE_SIZE = 3 * 1024 * 1024; // 3 MB, strict
 // Kept as aliases so existing imports keep working.
 export const MAX_MEDICAL_FILE_SIZE = MAX_UPLOAD_FILE_SIZE;

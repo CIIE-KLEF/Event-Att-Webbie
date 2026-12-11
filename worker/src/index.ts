@@ -8,7 +8,10 @@ import approvals from './routes/approvals';
 import documents from './routes/documents';
 import admin from './routes/admin';
 import profileRoutes from './routes/profile';
-import { requireAuth } from './middleware/auth';
+import onboarding from './routes/onboarding';
+import facultyRoutes from './routes/faculty';
+import importRoutes from './routes/import';
+import { requireAuth, requireOnboarding } from './middleware/auth';
 import { getSupabase } from './services/db';
 import type { Env } from './config';
 
@@ -38,13 +41,18 @@ app.get('/api/health', async (c) => {
 });
 
 app.route('/api/auth', auth);
+// Onboarding is allowed before the faculty gate opens.
+app.route('/api/onboarding', onboarding);
 
 const protectedRoutes = new Hono<{ Bindings: Env }>();
 protectedRoutes.use(requireAuth);
+protectedRoutes.use(requireOnboarding);
 protectedRoutes.route('/requests', requests);
 protectedRoutes.route('/approvals', approvals);
 protectedRoutes.route('/documents', documents);
 protectedRoutes.route('/admin', admin);
+protectedRoutes.route('/import', importRoutes);
+protectedRoutes.route('/faculty', facultyRoutes);
 protectedRoutes.route('/profile', profileRoutes);
 
 app.route('/api', protectedRoutes);

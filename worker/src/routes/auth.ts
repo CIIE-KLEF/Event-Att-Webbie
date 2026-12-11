@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { LoginSchema, PasswordResetRequestSchema, StudentRegisterSchema, PasswordUpdateSchema } from '@cii/shared';
+import { LoginSchema, PasswordResetRequestSchema, StudentRegisterSchema, PasswordUpdateSchema, MfaChallengeSchema } from '@cii/shared';
 import { getSupabase, createAuthClient } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
@@ -12,6 +12,13 @@ import {
   resetLoginFailures
 } from '../middleware/auth';
 import { getCounsellor } from '../services/approvals';
+import {
+  normalizeRecoveryCode,
+  sha256Hex,
+  signSessionToken,
+  verifySessionToken,
+  verifyTotpCode
+} from '../services/mfa';
 import type { Env } from '../config';
 
 const auth = new Hono<{ Bindings: Env }>();
@@ -68,12 +75,110 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
   await resetLoginFailures(body.email);
   await logAudit(c.env, data.user.id, 'LOGIN_SUCCESS', 'auth', data.user.id, null, { ip_hash: ip });
 
-  return c.json({
+  const supabaseAdmin = getSupabase(c.env);
+  const { data: profile } = await supabaseAdmin
+    .from('profiles')
+    .select('role, must_change_password, mfa_enabled, temp_password_expires_at, status')
+    .eq('id', data.user.id)
+    .single();
+
+  if (!profile || profile.status === 'deactivated') {
+    return errorResponse(c, 403, 'ACCOUNT_UNAVAILABLE', 'This account is not active. Contact an administrator.');
+  }
+
+  const base = {
     accessToken: data.session.access_token,
     refreshToken: data.session.refresh_token,
     expiresAt: data.session.expires_at,
     user: { id: data.user.id, email: data.user.email }
+  };
+
+  if (profile.role === 'faculty') {
+    if (profile.must_change_password) {
+      if (profile.temp_password_expires_at && new Date(profile.temp_password_expires_at) < new Date()) {
+        return errorResponse(
+          c,
+          403,
+          'TEMP_PASSWORD_EXPIRED',
+          'Your temporary password has expired. Ask an administrator for a new one.'
+        );
+      }
+      return c.json({ ...base, onboardingRequired: 'password' });
+    }
+    if (!profile.mfa_enabled) {
+      return c.json({ ...base, onboardingRequired: 'mfa' });
+    }
+    const mfaTicket = await signSessionToken(c.env, {
+      sub: data.user.id,
+      kind: 'ticket',
+      ttlSeconds: 5 * 60
+    });
+    return c.json({ ...base, mfaRequired: true, mfaTicket });
+  }
+
+  const mfaToken = await signSessionToken(c.env, {
+    sub: data.user.id,
+    kind: 'mfa',
+    ttlSeconds: 12 * 60 * 60
   });
+  return c.json({ ...base, mfaToken });
+});
+
+// Second factor for an existing faculty login. The ticket proves the password
+// step only; a valid authenticator or recovery code is always required.
+auth.post('/mfa/challenge', authRateLimiter, zValidator('json', MfaChallengeSchema), async (c) => {
+  const body = c.req.valid('json');
+  const payload = await verifySessionToken(c.env, body.ticket, 'ticket');
+  if (!payload) {
+    return errorResponse(c, 401, 'TICKET_INVALID', 'Your sign-in session expired. Sign in again.');
+  }
+
+  const supabase = getSupabase(c.env);
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, role, status, mfa_enabled, mfa_secret, mfa_recovery_codes')
+    .eq('id', payload.sub)
+    .single();
+
+  if (!profile || profile.status !== 'active' || profile.role !== 'faculty' || !profile.mfa_enabled || !profile.mfa_secret) {
+    return errorResponse(c, 403, 'MFA_NOT_READY', 'Two-factor authentication is not set up for this account.');
+  }
+
+  const code = body.code.trim();
+  const isTotp = /^\d{6}$/.test(code);
+  let verified = false;
+
+  if (isTotp) {
+    verified = await verifyTotpCode(profile.mfa_secret, code);
+  }
+
+  if (!verified) {
+    const hashed = await sha256Hex(normalizeRecoveryCode(code));
+    const codes: string[] = Array.isArray(profile.mfa_recovery_codes) ? profile.mfa_recovery_codes : [];
+    if (codes.includes(hashed)) {
+      verified = true;
+      await supabase
+        .from('profiles')
+        .update({ mfa_recovery_codes: codes.filter((x) => x !== hashed), updated_at: new Date().toISOString() })
+        .eq('id', profile.id);
+      await logAudit(c.env, profile.id, 'MFA_RECOVERY_CODE_USED', 'profiles', profile.id, null, {
+        remaining: codes.length - 1
+      });
+    }
+  }
+
+  if (!verified) {
+    await registerLoginFailure(`mfa:${profile.id}`);
+    return errorResponse(c, 401, 'MFA_CODE_INVALID', 'That code is not correct. Try the next code or a recovery code.');
+  }
+
+  const mfaToken = await signSessionToken(c.env, {
+    sub: profile.id,
+    kind: 'mfa',
+    ttlSeconds: 12 * 60 * 60
+  });
+
+  return c.json({ success: true, mfaToken });
 });
 
 auth.post('/refresh', async (c) => {
@@ -189,20 +294,32 @@ auth.get('/me', requireAuth, async (c) => {
 
   let counsellorName: string | null = null;
   let counsellorCallSign: string | null = null;
+  let counsellorDesignation: string | null = null;
+  let counsellorDept: string | null = null;
   if (profile.role === 'student') {
     const counsellor = await getCounsellor(c.env, profile);
     if (counsellor) {
       counsellorName = counsellor.name;
       counsellorCallSign = counsellor.display_name || counsellor.name;
+      counsellorDesignation = counsellor.designation || null;
+      counsellorDept = counsellor.dept || null;
     }
   }
 
+  const { mfa_secret, mfa_recovery_codes, temp_password_digest, ...safeProfile } = profile as typeof profile & {
+    mfa_secret?: unknown;
+    mfa_recovery_codes?: unknown;
+    temp_password_digest?: unknown;
+  };
+
   return c.json({
     profile: {
-      ...profile,
+      ...safeProfile,
       email: profile.email || user.email,
       counsellor_name: counsellorName,
-      counsellor_call_sign: counsellorCallSign
+      counsellor_call_sign: counsellorCallSign,
+      counsellor_designation: counsellorDesignation,
+      counsellor_dept: counsellorDept
     },
     requestId: requestId(c)
   });
