@@ -28,6 +28,11 @@ export function StudentDashboard() {
           <p className="page-sub">
             Event permissions and medical leave, from request to final decision.
           </p>
+          {profile?.counsellor_call_sign && (
+            <p className="mt-2 text-[12.5px] text-muted-foreground">
+              Your counsellor: <span className="font-semibold text-foreground">{profile.counsellor_call_sign}</span>
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/new-event">
