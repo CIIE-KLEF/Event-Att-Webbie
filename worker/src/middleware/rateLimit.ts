@@ -8,7 +8,9 @@ interface RateLimitOptions {
 
 export function rateLimit(options: RateLimitOptions): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
-    const identifier = c.req.header('X-User-Id') || c.req.header('CF-Connecting-IP') || 'unknown';
+    // Only the connecting IP counts. A client-sent X-User-Id header could be
+    // changed on every request to dodge the limit.
+    const identifier = c.req.header('CF-Connecting-IP') || 'unknown';
     const path = new URL(c.req.url).pathname;
     const bucket = `rl:${path}:${identifier}`;
     const now = Math.floor(Date.now() / 1000);

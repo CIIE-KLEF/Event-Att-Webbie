@@ -47,7 +47,8 @@ importRoutes.post(
     const adminUser = c.get('authUser');
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
-    const studentPassword = body.defaultPassword || 'Ciie@2026';
+    // No shared default: each new student gets a unique password, shown once to the admin.
+    const sharedStudentPassword = body.defaultPassword || null;
 
     const result = {
       studentsCreated: 0,
@@ -80,7 +81,7 @@ importRoutes.post(
 
     const classify = (row: (typeof body.rows)[number]) => {
       if (row.kind) return row.kind;
-      if (row.designation || row.empId) return 'faculty';
+      if (normalizeDesignation(row.designation)) return 'faculty';
       return 'student';
     };
 
@@ -263,9 +264,10 @@ importRoutes.post(
         continue;
       }
 
+      const password = sharedStudentPassword || temporaryPassword();
       const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
         email,
-        password: studentPassword,
+        password,
         email_confirm: true
       });
       if (userErr || !userData?.user) {
@@ -293,6 +295,7 @@ importRoutes.post(
       }
 
       result.studentsCreated += 1;
+      if (!sharedStudentPassword) result.temporaryCredentials.push({ email, password, expiresAt });
       byEmail.set(email, created);
     }
 

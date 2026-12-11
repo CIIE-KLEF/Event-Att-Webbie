@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
+import { corsMiddleware } from './middleware/cors';
 import { secureHeaders } from 'hono/secure-headers';
 
 import auth from './routes/auth';
@@ -17,7 +17,10 @@ import type { Env } from './config';
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.use(cors());
+// Only the portal origins may call the API from a browser.
+app.use('*', (c, next) => corsMiddleware(
+  (c.env.CORS_ALLOWED_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean)
+)(c, next));
 app.use(secureHeaders());
 
 app.get('/api/health', async (c) => {

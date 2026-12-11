@@ -14,6 +14,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse, mapSupabaseError } from '../utils/response';
 import { listFaculty } from '../services/approvals';
 import { encryptSecret, decryptSecret } from '../services/secrets';
+import { historyCount } from '../services/removal';
 import { sha256Hex } from '../services/mfa';
 import type { Env } from '../config';
 
@@ -316,6 +317,38 @@ admin.get(
     return errorResponse(c, 400, 'INVALID_ENTITY', 'Unsupported export entity. Supported: event_requests, medical_requests, audit_logs, profiles.');
   }
 );
+
+// Remove a person and their login. Refused when request or approval history
+// would be broken, so audit records are never silently lost.
+admin.delete('/users/:id', requireAuth, requireRole('admin'), async (c) => {
+  const adminUser = c.get('authUser');
+  const userId = c.req.param('id');
+  const supabase = getSupabase(c.env);
+
+  if (userId === adminUser.id) {
+    return errorResponse(c, 400, 'SELF_REMOVE', 'You cannot remove your own account.');
+  }
+  const { data: target } = await supabase.from('profiles').select('id, role, name, email').eq('id', userId).single();
+  if (!target) {
+    return errorResponse(c, 404, 'USER_NOT_FOUND', 'User not found.');
+  }
+  if (target.role === 'admin') {
+    return errorResponse(c, 400, 'ADMIN_REMOVE', 'Admin accounts cannot be removed here.');
+  }
+
+  const used = await historyCount(supabase, userId);
+  if (used > 0) {
+    return errorResponse(c, 409, 'HAS_HISTORY', `This account has ${used} linked request or approval record(s). It cannot be removed without losing history.`);
+  }
+
+  const { error } = await supabase.auth.admin.deleteUser(userId);
+  if (error) {
+    return errorResponse(c, 500, 'REMOVE_FAILED', 'Could not remove this account.');
+  }
+
+  await logAudit(c.env, adminUser.id, 'REMOVE_USER', 'profiles', userId, { role: target.role, name: target.name, email: target.email }, null, c.req.header('CF-Connecting-IP') || '');
+  return c.json({ success: true });
+});
 
 // Show the temporary password again until the faculty member replaces it.
 admin.get('/users/:id/temp-password', requireAuth, requireRole('admin'), async (c) => {

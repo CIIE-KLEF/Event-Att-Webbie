@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { request } from '../../lib/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { request, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
@@ -47,6 +48,18 @@ export function MyStudents() {
   });
 
   const students = data?.data || [];
+
+  const queryClient = useQueryClient();
+  const removeMutation = useMutation({
+    mutationFn: (id: string) => request(`/api/faculty/students/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Student removed.');
+      queryClient.invalidateQueries({ queryKey: ['my-students'] });
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Could not remove this student.');
+    }
+  });
 
   const counts = useMemo(() => {
     const base: Record<string, number> = { all: students.length, first: 0, second: 0, third: 0, fourth: 0, other: 0 };
@@ -158,6 +171,19 @@ export function MyStudents() {
                     <Badge variant={s.status === 'active' ? 'success' : 'destructive'}>{s.status}</Badge>
                     <Button variant="outline" size="sm" onClick={() => setOpenId(s.id)}>
                       Open profile
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      disabled={removeMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Remove ${s.name}? Their login is deleted. This cannot be undone.`)) {
+                          removeMutation.mutate(s.id);
+                        }
+                      }}
+                    >
+                      Remove
                     </Button>
                   </div>
                 </li>

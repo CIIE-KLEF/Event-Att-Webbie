@@ -20,7 +20,7 @@ FEATURE_EMAIL_NOTIFICATIONS = "false"
 FEATURE_MALWARE_SCANNER = "false"
 FEATURE_SINGLE_REJECTION_REJECTS = "true"
 # Comma-separated list, e.g. "ciie.edu.in,gmail.com". Subdomains are allowed.
-ALLOWED_SELF_SIGNUP_DOMAIN = "ciie.edu.in"
+ALLOWED_SELF_SIGNUP_DOMAIN = "kluniversity.in,ciie.edu.in,gmail.com"
 FEATURE_STUDENT_SELF_SIGNUP = "true"
 CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174,https://ciie-portal.pages.dev"
 APP_URL = "https://ciie-portal.pages.dev"

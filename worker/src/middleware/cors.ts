@@ -14,7 +14,7 @@ export function corsMiddleware(allowedOrigins: string | string[] = []) {
     }
     // Always set these headers
     c.res.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    c.res.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
+    c.res.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key, X-MFA-Token');
     c.res.headers.set('Vary', 'Origin');
     if (c.req.method === 'OPTIONS') {
       return c.body(null, 204);

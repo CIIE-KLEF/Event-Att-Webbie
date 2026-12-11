@@ -8,6 +8,9 @@ import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { DESIGNATION_LABELS, FACULTY_DESIGNATIONS, type FacultyDesignation } from '@shared/types';
 
+// Rows per request. One big request runs out of Worker subrequests.
+const BATCH_SIZE = 100;
+
 type FieldKey =
   | 'role'
   | 'name'
@@ -48,7 +51,7 @@ const GUESSES: Record<FieldKey, RegExp> = {
   dept: /branch|dept|department/i,
   teamName: /team/i,
   designation: /designation|position/i,
-  isCounsellor: /^(is\s*)?counsell?or(\s*flag)?$|counsellor\s*(flag|status)/i,
+  isCounsellor: /(is\s*)?counsell?or\s*(flag|status)|is\s*counsell?or/i,
   counsellor: /counsel.*(name|email|mentor)|mentor|advisor|guide/i
 };
 
@@ -112,7 +115,7 @@ export function ImportStudents() {
     counsellor: ''
   };
   const [mapping, setMapping] = useState<Record<FieldKey, string>>(emptyMapping);
-  const [defaultPassword, setDefaultPassword] = useState('Ciie@2026');
+  const [defaultPassword, setDefaultPassword] = useState('');
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
 
@@ -226,9 +229,11 @@ export function ImportStudents() {
     return { total: drafts.length, students, faculty, duplicates, invalid, missing, needsReview };
   }, [drafts]);
 
+  // Faculty only when the role says so or a valid designation is given.
+  // An employee ID alone never turns a student into faculty.
   function kindOf(d: Draft): 'student' | 'faculty' {
     if (d.role.includes('faculty') || d.role.includes('staff') || d.role.includes('teacher')) return 'faculty';
-    if (d.designation || d.empId) return 'faculty';
+    if (normalizeDesignation(d.designation)) return 'faculty';
     return 'student';
   }
 
@@ -239,9 +244,10 @@ export function ImportStudents() {
     setDrafts(next);
   }
 
+  const [progress, setProgress] = useState('');
   const importMutation = useMutation({
     mutationFn: async () => {
-      const rows = (drafts || []).map((d) => ({
+      const all = (drafts || []).map((d) => ({
         kind: kindOf(d),
         name: d.name,
         email: d.email,
@@ -255,11 +261,30 @@ export function ImportStudents() {
         designation: normalizeDesignation(d.designation) || null,
         isCounsellor: mapping.isCounsellor ? isYes(d.isCounsellor) : undefined
       }));
-      return request<ImportResult>('/api/import/rows', {
-        method: 'POST',
-        body: JSON.stringify({ rows, defaultPassword })
-      });
+      const total: ImportResult = {
+        studentsCreated: 0, facultyCreated: 0, updated: 0, duplicates: 0,
+        rejected: 0, missing: 0, needsReview: 0, temporaryCredentials: [], errors: []
+      };
+      // Send in batches, one after another, and add up the results.
+      for (let i = 0; i < all.length; i += BATCH_SIZE) {
+        setProgress(`Importing ${Math.min(i + BATCH_SIZE, all.length)} of ${all.length} rows…`);
+        const part = await request<ImportResult>('/api/import/rows', {
+          method: 'POST',
+          body: JSON.stringify({ rows: all.slice(i, i + BATCH_SIZE), defaultPassword: defaultPassword || undefined })
+        });
+        total.studentsCreated += part.studentsCreated;
+        total.facultyCreated += part.facultyCreated;
+        total.updated += part.updated;
+        total.duplicates += part.duplicates;
+        total.rejected += part.rejected;
+        total.missing += part.missing;
+        total.needsReview += part.needsReview;
+        total.temporaryCredentials.push(...part.temporaryCredentials);
+        total.errors.push(...part.errors);
+      }
+      return total;
     },
+    onSettled: () => setProgress(''),
     onSuccess: (res) => {
       setResult(res);
       setDrafts(null);
@@ -331,10 +356,11 @@ export function ImportStudents() {
               <Input
                 id="default-password"
                 value={defaultPassword}
+                placeholder="Blank = unique password per student"
                 onChange={(e) => setDefaultPassword(e.target.value)}
               />
               <p className="mt-1 text-[11.5px] text-muted-foreground">
-                Faculty get a unique temporary password shown after the import.
+                Every new student and faculty gets a unique password shown after the import. Only fill this to share one password.
               </p>
             </div>
 
@@ -466,7 +492,7 @@ export function ImportStudents() {
               disabled={importMutation.isPending || summary.students + summary.faculty === 0}
             >
               {importMutation.isPending
-                ? 'Importing…'
+                ? progress || 'Importing…'
                 : `Import ${summary.students + summary.faculty} valid rows`}
             </Button>
           </CardContent>

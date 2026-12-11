@@ -19,28 +19,36 @@ declare module 'hono' {
   }
 }
 
-let loginFailuresCache = new Map<string, { count: number; lockedUntil: number }>();
+// Failed-login counters live in KV, shared by every Worker instance. An
+// in-memory Map resets per isolate, so attackers could bypass it.
+// shortcut: KV is eventually consistent, so a burst can slip a few tries past. Upgrade to a Durable Object for strict counting.
+const LOCK_WINDOW_SECONDS = 15 * 60;
+const MAX_FAILS_PER_EMAIL = 10;
+const MAX_FAILS_PER_IP = 30;
 
-export async function checkLoginLock(env: Env, email: string): Promise<{ locked: boolean; attemptsLeft: number }> {
-  const record = loginFailuresCache.get(email);
-  if (record && record.lockedUntil > Date.now()) {
-    return { locked: true, attemptsLeft: 0 };
+const emailKey = (email: string) => `lf:email:${email.trim().toLowerCase()}`;
+const ipKey = (ip: string) => `lf:ip:${ip}`;
+
+async function readCount(env: Env, key: string): Promise<number> {
+  return parseInt((await env.RATE_LIMITS.get(key)) || '0', 10) || 0;
+}
+
+export async function checkLoginLock(env: Env, email: string, ip: string): Promise<{ locked: boolean }> {
+  const locked =
+    (await readCount(env, emailKey(email))) >= MAX_FAILS_PER_EMAIL ||
+    (await readCount(env, ipKey(ip))) >= MAX_FAILS_PER_IP;
+  return { locked };
+}
+
+export async function registerLoginFailure(env: Env, email: string, ip: string): Promise<void> {
+  for (const key of [emailKey(email), ipKey(ip)]) {
+    const next = (await readCount(env, key)) + 1;
+    await env.RATE_LIMITS.put(key, String(next), { expirationTtl: LOCK_WINDOW_SECONDS });
   }
-  const count = record?.count || 0;
-  return { locked: false, attemptsLeft: Math.max(0, 10 - count) };
 }
 
-export async function registerLoginFailure(email: string): Promise<void> {
-  const now = Date.now();
-  const record = loginFailuresCache.get(email);
-  if (record && record.lockedUntil > now) return;
-  const newCount = (record && record.lockedUntil <= now ? 0 : record?.count || 0) + 1;
-  const lockedUntil = newCount >= 10 ? now + 15 * 60 * 1000 : 0;
-  loginFailuresCache.set(email, { count: lockedUntil > 0 ? 0 : newCount, lockedUntil });
-}
-
-export async function resetLoginFailures(email: string): Promise<void> {
-  loginFailuresCache.delete(email);
+export async function resetLoginFailures(env: Env, email: string): Promise<void> {
+  await env.RATE_LIMITS.delete(emailKey(email));
 }
 
 // Hono middleware. Reads the Worker env from the request context.

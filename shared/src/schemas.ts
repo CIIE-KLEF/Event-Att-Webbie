@@ -276,7 +276,7 @@ export const ImportRowSchema = z.object({
 export type ImportRowInput = z.infer<typeof ImportRowSchema>;
 
 export const ImportStudentsSchema = z.object({
-  rows: z.array(ImportRowSchema).min(1, 'At least one row is required').max(500, 'Import at most 500 rows at a time'),
+  rows: z.array(ImportRowSchema).min(1, 'At least one row is required').max(100, 'Import at most 100 rows at a time'),
   defaultPassword: z.string().min(8).max(72).optional()
 });
 export type ImportStudentsInput = z.infer<typeof ImportStudentsSchema>;

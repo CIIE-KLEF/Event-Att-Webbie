@@ -182,6 +182,17 @@ export function ManageUsers() {
     }
   });
 
+  const removeMutation = useMutation({
+    mutationFn: (id: string) => request(`/api/admin/users/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Removed.');
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Could not remove this account.');
+    }
+  });
+
   function submitNew() {
     if (!newEmail || !newName || !newDept) {
       toast.error('Please fill in email, name and department.');
@@ -423,14 +434,21 @@ export function ManageUsers() {
                     <Button variant="outline" size="sm" onClick={() => openEdit(user)}>
                       Edit
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={updateMutation.isPending}
-                      onClick={() => updateMutation.mutate({ userId: user.id, status: user.status === 'active' ? 'deactivated' : 'active' })}
-                    >
-                      {user.status === 'active' ? 'Deactivate' : 'Reactivate'}
-                    </Button>
+                    {user.role !== 'admin' && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-danger"
+                        disabled={removeMutation.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Remove ${user.name}? Their login is deleted. This cannot be undone.`)) {
+                            removeMutation.mutate(user.id);
+                          }
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    )}
                   </div>
                 </li>
               ))}

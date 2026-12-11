@@ -4,6 +4,8 @@ import { zValidator } from '@hono/zod-validator';
 import { getSupabase } from '../services/db';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
+import { logAudit } from '../services/audit';
+import { historyCount } from '../services/removal';
 import type { Env } from '../config';
 
 const faculty = new Hono<{ Bindings: Env }>();
@@ -123,6 +125,39 @@ faculty.get('/students/:id', requireAuth, requireRole('faculty', 'admin'), async
       ...(medicals.data || []).map((r) => ({ ...r, requestType: 'medical' as const }))
     ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
   });
+});
+
+// A counsellor may remove only a student assigned to them.
+faculty.delete('/students/:id', requireAuth, requireRole('faculty', 'admin'), async (c) => {
+  const profile = c.get('profile');
+  const user = c.get('authUser');
+  const id = c.req.param('id');
+  const supabase = getSupabase(c.env);
+
+  const { data: student } = await supabase
+    .from('profiles')
+    .select('id, role, name, email, counsellor_id')
+    .eq('id', id)
+    .eq('role', 'student')
+    .single();
+  if (!student) {
+    return errorResponse(c, 404, 'NOT_FOUND', 'Student not found.');
+  }
+  if (profile.role !== 'admin' && student.counsellor_id !== user.id) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'This student is not assigned to you.');
+  }
+
+  const used = await historyCount(supabase, id);
+  if (used > 0) {
+    return errorResponse(c, 409, 'HAS_HISTORY', `This student has ${used} linked request record(s). It cannot be removed without losing history.`);
+  }
+
+  const { error } = await supabase.auth.admin.deleteUser(id);
+  if (error) {
+    return errorResponse(c, 500, 'REMOVE_FAILED', 'Could not remove this student.');
+  }
+  await logAudit(c.env, user.id, 'REMOVE_STUDENT', 'profiles', id, { name: student.name, email: student.email }, null, c.req.header('CF-Connecting-IP') || '');
+  return c.json({ success: true });
 });
 
 export default faculty;

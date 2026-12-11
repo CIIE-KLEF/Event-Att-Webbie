@@ -55,9 +55,9 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
   const body = c.req.valid('json');
   const ip = c.req.header('CF-Connecting-IP') || 'unknown';
 
-  const lock = await checkLoginLock(c.env, body.email);
+  const lock = await checkLoginLock(c.env, body.email, ip);
   if (lock.locked) {
-    return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many failed attempts. Account locked for 15 minutes.');
+    return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again in 15 minutes.');
   }
 
   if (!(await verifyTurnstile(c.env, body.turnstileToken))) {
@@ -71,12 +71,12 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
   });
 
   if (error || !data.session) {
-    await registerLoginFailure(body.email);
+    await registerLoginFailure(c.env, body.email, ip);
     await logAudit(c.env, '', 'LOGIN_FAILURE', 'auth', body.email, null, { ip_hash: ip });
     return errorResponse(c, 401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
   }
 
-  await resetLoginFailures(body.email);
+  await resetLoginFailures(c.env, body.email);
   await logAudit(c.env, data.user.id, 'LOGIN_SUCCESS', 'auth', data.user.id, null, { ip_hash: ip });
 
   const supabaseAdmin = getSupabase(c.env);
@@ -136,6 +136,11 @@ auth.post('/mfa/challenge', authRateLimiter, zValidator('json', MfaChallengeSche
   if (!payload) {
     return errorResponse(c, 401, 'TICKET_INVALID', 'Your sign-in session expired. Sign in again.');
   }
+  const ip = c.req.header('CF-Connecting-IP') || 'unknown';
+  const mfaLock = await checkLoginLock(c.env, `mfa:${payload.sub}`, ip);
+  if (mfaLock.locked) {
+    return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many wrong codes. Try again in 15 minutes.');
+  }
 
   const supabase = getSupabase(c.env);
   const { data: profile } = await supabase
@@ -172,7 +177,7 @@ auth.post('/mfa/challenge', authRateLimiter, zValidator('json', MfaChallengeSche
   }
 
   if (!verified) {
-    await registerLoginFailure(`mfa:${profile.id}`);
+    await registerLoginFailure(c.env, `mfa:${profile.id}`, ip);
     return errorResponse(c, 401, 'MFA_CODE_INVALID', 'That code is not correct. Try the next code or a recovery code.');
   }
 
