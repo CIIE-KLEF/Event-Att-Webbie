@@ -1,3 +1,5 @@
+import { ThemeToggle } from '../common/ThemeToggle';
+
 interface AuthShellProps {
   children: React.ReactNode;
 }
@@ -45,7 +47,10 @@ export function AuthShell({ children }: AuthShellProps) {
         </p>
       </aside>
 
-      <main className="flex items-center justify-center px-5 py-12 sm:px-8">
+      <main className="relative flex items-center justify-center px-5 py-12 sm:px-8">
+        <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
+          <ThemeToggle />
+        </div>
         <div className="w-full max-w-[380px]">
           <div className="mb-9 flex items-center gap-3 lg:hidden">
             <span className="seal h-10 w-10 text-lg">C</span>

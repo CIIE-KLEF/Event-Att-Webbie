@@ -1,6 +1,7 @@
 import { Outlet, NavLink } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { OfflineBanner } from '../common/OfflineBanner';
+import { ThemeToggle } from '../common/ThemeToggle';
 import { SessionWarning } from '../common/SessionWarning';
 import { cn } from '../../lib/utils';
 
@@ -75,10 +76,13 @@ export function AppShell() {
             {profile.name}
           </NavLink>
           <p className="mt-0.5 px-2 text-[11.5px] text-white/45">{profile.dept}</p>
+          <div className="mt-3">
+            <ThemeToggle variant="rail" />
+          </div>
           <button
             type="button"
             onClick={logout}
-            className="mt-3 w-full border border-white/15 px-3 py-2 text-left text-[12.5px] font-medium text-white/70 transition-colors hover:border-white/30 hover:text-white"
+            className="mt-2 w-full border border-white/15 px-3 py-2 text-left text-[12.5px] font-medium text-white/70 transition-colors hover:border-white/30 hover:text-white"
           >
             Sign out
           </button>
@@ -95,6 +99,7 @@ export function AppShell() {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <ThemeToggle iconOnly />
           <NavLink to="/profile" className="text-[12.5px] font-medium text-accent-600">
             Profile
           </NavLink>
