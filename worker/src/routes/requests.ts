@@ -509,10 +509,18 @@ requests.delete('/:type/:id', requireAuth, requireRole('student'), async (c) => 
     return errorResponse(c, 400, 'CANNOT_DELETE', 'Only requests with status "Pending" can be withdrawn.');
   }
 
-  // Soft-delete only
-  const { error: withdrawErr } = await supabase.from(table).update({ deleted_at: new Date().toISOString() }).eq('id', id);
+  // Soft-delete only. Status is checked again in the same update, so a request decided after the check above is not withdrawn.
+  const { data: withdrawn, error: withdrawErr } = await supabase
+    .from(table)
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('status', 'Pending')
+    .select('id');
   if (withdrawErr) {
     return errorResponse(c, 500, 'WITHDRAW_FAILED', 'Could not withdraw the request. Please try again.');
+  }
+  if (!withdrawn || withdrawn.length === 0) {
+    return errorResponse(c, 409, 'CANNOT_DELETE', 'This request was decided just now and can no longer be withdrawn.');
   }
 
   await logAudit(
