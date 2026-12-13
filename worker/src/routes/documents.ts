@@ -248,7 +248,7 @@ documents.get('/download/:id', requireAuth, async (c) => {
     authorized = steps.some((s) => s.faculty_id === user.id);
 
     // A counsellor may read the proof of a student assigned to them.
-    if (!authorized && profile.is_counsellor) {
+    if (!authorized) {
       const { data: owner } = await supabase
         .from('profiles')
         .select('counsellor_id')

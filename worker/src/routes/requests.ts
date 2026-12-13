@@ -510,7 +510,10 @@ requests.delete('/:type/:id', requireAuth, requireRole('student'), async (c) => 
   }
 
   // Soft-delete only
-  await supabase.from(table).update({ deleted_at: new Date().toISOString() }).eq('id', id);
+  const { error: withdrawErr } = await supabase.from(table).update({ deleted_at: new Date().toISOString() }).eq('id', id);
+  if (withdrawErr) {
+    return errorResponse(c, 500, 'WITHDRAW_FAILED', 'Could not withdraw the request. Please try again.');
+  }
 
   await logAudit(
     c.env,
