@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { phoneField, yearField } from '@cii/shared';
 import { useNavigate } from 'react-router-dom';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -17,8 +18,8 @@ import type { EventRequest } from '@shared/types';
 const memberSchema = z.object({
   name: z.string().min(2, 'Name is required'),
   id: z.string().min(1, 'ID is required'),
-  phone: z.string().min(7, 'Valid phone required').regex(/^[0-9+\-\s]+$/, 'Digits only'),
-  year: z.string().min(1, 'Year is required')
+  phone: phoneField,
+  year: yearField
 });
 
 const EventFormSchema = z.object({
@@ -30,13 +31,13 @@ const EventFormSchema = z.object({
   details: z.string().min(10).max(2000),
   requesterName: z.string().min(2, 'Your name is required'),
   requesterId: z.string().min(1, 'Your student ID is required'),
-  requesterPhone: z.string().min(7, 'Valid phone required').regex(/^[0-9+\-\s]+$/, 'Digits only'),
-  requesterYear: z.string().min(1, 'Your year is required'),
+  requesterPhone: phoneField,
+  requesterYear: yearField,
   teamName: z.string().min(2, 'Team name is required').max(100),
   teamLeaderName: z.string().min(2, 'Team leader name is required'),
   teamLeaderId: z.string().min(1, 'Team leader ID is required'),
-  teamLeaderPhone: z.string().min(7, 'Valid phone required').regex(/^[0-9+\-\s]+$/, 'Digits only'),
-  teamLeaderYear: z.string().min(1, 'Team leader year is required'),
+  teamLeaderPhone: phoneField,
+  teamLeaderYear: yearField,
   members: z.array(memberSchema).max(30)
 });
 
@@ -178,12 +179,12 @@ export function NewEventRequest() {
             </div>
             <div>
               <label htmlFor="requesterPhone" className="label">Phone number</label>
-              <Input id="requesterPhone" type="tel" {...register('requesterPhone')} aria-invalid={!!errors.requesterPhone} />
+              <Input id="requesterPhone" type="tel" inputMode="numeric" maxLength={10} {...register('requesterPhone')} aria-invalid={!!errors.requesterPhone} />
               {errors.requesterPhone && <p className="field-error">{errors.requesterPhone.message}</p>}
             </div>
             <div>
               <label htmlFor="requesterYear" className="label">Year</label>
-              <Input id="requesterYear" placeholder="3rd year" {...register('requesterYear')} aria-invalid={!!errors.requesterYear} />
+              <Input id="requesterYear" placeholder="Y23 / Y24 / Y25" maxLength={3} {...register('requesterYear')} aria-invalid={!!errors.requesterYear} />
               {errors.requesterYear && <p className="field-error">{errors.requesterYear.message}</p>}
             </div>
           </CardContent>
@@ -255,12 +256,12 @@ export function NewEventRequest() {
                 </div>
                 <div>
                   <label htmlFor="teamLeaderPhone" className="label">Phone number</label>
-                  <Input id="teamLeaderPhone" type="tel" {...register('teamLeaderPhone')} aria-invalid={!!errors.teamLeaderPhone} />
+                  <Input id="teamLeaderPhone" type="tel" inputMode="numeric" maxLength={10} {...register('teamLeaderPhone')} aria-invalid={!!errors.teamLeaderPhone} />
                   {errors.teamLeaderPhone && <p className="field-error">{errors.teamLeaderPhone.message}</p>}
                 </div>
                 <div>
                   <label htmlFor="teamLeaderYear" className="label">Year</label>
-                  <Input id="teamLeaderYear" {...register('teamLeaderYear')} aria-invalid={!!errors.teamLeaderYear} />
+                  <Input id="teamLeaderYear" placeholder="Y23 / Y24 / Y25" maxLength={3} {...register('teamLeaderYear')} aria-invalid={!!errors.teamLeaderYear} />
                   {errors.teamLeaderYear && <p className="field-error">{errors.teamLeaderYear.message}</p>}
                 </div>
               </div>
@@ -299,7 +300,7 @@ export function NewEventRequest() {
                     </div>
                     <div>
                       <label htmlFor={`member-phone-${index}`} className="label">Phone number</label>
-                      <Input id={`member-phone-${index}`} type="tel" {...register(`members.${index}.phone`)} />
+                      <Input id={`member-phone-${index}`} type="tel" inputMode="numeric" maxLength={10} {...register(`members.${index}.phone`)} />
                       {errors.members?.[index]?.phone && <p className="field-error">{errors.members[index]?.phone?.message}</p>}
                     </div>
                     <div>

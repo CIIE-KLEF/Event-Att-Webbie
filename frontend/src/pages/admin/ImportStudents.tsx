@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
 import { request, ApiRequestError } from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -31,7 +30,7 @@ const FIELDS: Array<{ key: FieldKey; label: string; required?: boolean; hint?: s
   { key: 'email', label: 'Email', required: true },
   { key: 'studentId', label: 'Student ID / USN' },
   { key: 'empId', label: 'Employee ID' },
-  { key: 'year', label: 'Academic year', hint: 'First, Second, Third or Fourth year' },
+  { key: 'year', label: 'Year', hint: 'Y23, Y24 or Y25' },
   { key: 'phone', label: 'Phone number' },
   { key: 'dept', label: 'Branch / department' },
   { key: 'teamName', label: 'Team name' },
@@ -127,8 +126,9 @@ export function ImportStudents() {
     setFileName(file.name);
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
+        const XLSX = await import('xlsx');
         const wb = XLSX.read(reader.result, { type: 'array' });
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, blankrows: false, defval: '' });

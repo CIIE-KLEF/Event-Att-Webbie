@@ -9,30 +9,28 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Run pg_dump via Supabase
+      - name: Check the database secret is set
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          mkdir -p backup
-          TIMESTAMP=$(date -u +%Y%m%d%H%M)
-          echo "Exporting Supabase schema and data..."
-          # Use psql or pg_dump if available, otherwise use Supabase CLI
-          if command -v psql &> /dev/null; then
-            psql "$SUPABASE_DB_URL" \
-              -c "COPY (SELECT * FROM public.audit_logs) TO STDOUT WITH CSV" \
-              > "backup/audit_logs_${TIMESTAMP}.csv"
-          else
-            echo "psql not available — skipping direct dump. Use Supabase Studio export instead."
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Add the repository secret SUPABASE_DB_URL (Settings > Secrets > Actions)."
+            exit 1
           fi
 
+      # pg_dump must match the server version (Supabase runs Postgres 17), so use the official image.
+      - name: Dump the public schema and data
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          mkdir -p backup
+          STAMP=$(date -u +%Y%m%d%H%M)
+          docker run --rm -e DBURL="$SUPABASE_DB_URL" -v "$PWD/backup:/backup" postgres:17 \
+            sh -c 'pg_dump "$DBURL" --schema=public --no-owner --no-privileges -Fc -f /backup/public_'"$STAMP"'.dump'
+          ls -la backup
+
       - name: Upload backup artifact
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: db-backup-${{ github.run_id }}

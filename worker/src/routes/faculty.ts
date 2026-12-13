@@ -17,13 +17,10 @@ const StudentsQuerySchema = z.object({
   counsellorId: z.string().uuid().optional()
 });
 
-function yearKey(value: string | null | undefined): 'first' | 'second' | 'third' | 'fourth' | 'other' {
-  const text = (value || '').toLowerCase();
-  if (/^(1|i|first|1st)/.test(text)) return 'first';
-  if (/^(2|ii|second|2nd)/.test(text)) return 'second';
-  if (/^(3|iii|third|3rd)/.test(text)) return 'third';
-  if (/^(4|iv|fourth|4th)/.test(text)) return 'fourth';
-  return 'other';
+// Student years are Y23, Y24 or Y25. Anything else is bucketed as 'other'.
+function yearKey(value: string | null | undefined): 'Y23' | 'Y24' | 'Y25' | 'other' {
+  const text = (value || '').trim().toUpperCase();
+  return text === 'Y23' || text === 'Y24' || text === 'Y25' ? text : 'other';
 }
 
 // Assigned students for the signed-in counsellor. Faculty can only read their
@@ -72,7 +69,7 @@ faculty.get(
       return yearKey(s.year) === yearKey(year);
     });
 
-    const counts = { all: students.length, first: 0, second: 0, third: 0, fourth: 0, other: 0 };
+    const counts = { all: students.length, Y23: 0, Y24: 0, Y25: 0, other: 0 };
     for (const s of students) {
       counts[yearKey(s.year)] += 1;
     }

@@ -10,18 +10,17 @@ const navLinks: Array<{ to: string; label: string; short?: string; role: 'studen
   { to: '/new-event', label: 'New event request', short: 'Event', role: 'student' },
   { to: '/new-medical', label: 'Medical leave', short: 'Leave', role: 'student' },
   { to: '/history', label: 'History', role: 'student' },
+  { to: '/profile', label: 'My profile', short: 'Profile', role: 'student' },
 
-  { to: '/faculty/students', label: 'My assigned students', short: 'Students', role: 'faculty' },
-  { to: '/faculty/queue', label: 'Review queue', short: 'Queue', role: 'faculty' },
+  { to: '/faculty/students', label: 'My students', short: 'Students', role: 'faculty' },
+  { to: '/faculty/queue', label: 'Requests', short: 'Requests', role: 'faculty' },
   { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', role: 'faculty' },
+  { to: '/profile', label: 'My profile', short: 'Profile', role: 'faculty' },
 
   { to: '/admin/users', label: 'People', role: 'admin' },
-  { to: '/admin/import', label: 'Import data', short: 'Import', role: 'admin' },
-  { to: '/admin/requests', label: 'All requests', short: 'Requests', role: 'admin' },
-  { to: '/admin/audit', label: 'Audit log', short: 'Audit', role: 'admin' },
-  { to: '/admin/settings', label: 'Approval setup', short: 'Setup', role: 'admin' },
-  { to: '/profile', label: 'My profile', short: 'Profile', role: 'student' },
-  { to: '/profile', label: 'My profile', role: 'faculty' }
+  { to: '/admin/requests', label: 'Requests', role: 'admin' },
+  { to: '/admin/settings', label: 'Approval order', short: 'Approvals', role: 'admin' },
+  { to: '/admin/audit', label: 'Audit log', short: 'Audit', role: 'admin' }
 ];
 
 const roleLabel: Record<string, string> = {

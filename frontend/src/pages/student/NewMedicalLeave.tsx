@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { phoneField, yearField } from '@cii/shared';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,8 +20,8 @@ const MedicalFormSchema = z.object({
   reason: z.string().min(10).max(1000),
   patientName: z.string().min(2, 'Your name is required'),
   patientId: z.string().min(1, 'Your student ID is required'),
-  patientPhone: z.string().min(7, 'Valid phone required').regex(/^[0-9+\-\s]+$/, 'Digits only'),
-  patientYear: z.string().min(1, 'Your year is required')
+  patientPhone: phoneField,
+  patientYear: yearField
 });
 
 type MedicalFormInput = z.infer<typeof MedicalFormSchema>;
@@ -170,12 +171,12 @@ export function NewMedicalLeave() {
             </div>
             <div>
               <label htmlFor="patientPhone" className="label">Phone number</label>
-              <Input id="patientPhone" type="tel" {...register('patientPhone')} aria-invalid={!!errors.patientPhone} />
+              <Input id="patientPhone" type="tel" inputMode="numeric" maxLength={10} {...register('patientPhone')} aria-invalid={!!errors.patientPhone} />
               {errors.patientPhone && <p className="field-error">{errors.patientPhone.message}</p>}
             </div>
             <div>
               <label htmlFor="patientYear" className="label">Year</label>
-              <Input id="patientYear" placeholder="2nd year" {...register('patientYear')} aria-invalid={!!errors.patientYear} />
+              <Input id="patientYear" placeholder="Y23 / Y24 / Y25" maxLength={3} {...register('patientYear')} aria-invalid={!!errors.patientYear} />
               {errors.patientYear && <p className="field-error">{errors.patientYear.message}</p>}
             </div>
           </CardContent>

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   CreateEventRequestSchema,
+  yearField,
+  phoneField,
   CreateMedicalRequestSchema,
   DecisionSchema,
   LoginSchema,
@@ -13,12 +15,12 @@ const eventExtras = {
   requesterName: 'Alex Fernandes',
   requesterId: 'USN-1001',
   requesterPhone: '9876543210',
-  requesterYear: '3rd year',
+  requesterYear: 'Y23',
   teamName: 'Code Raiders',
   teamLeaderName: 'Alex Fernandes',
   teamLeaderId: 'USN-1001',
   teamLeaderPhone: '9876543210',
-  teamLeaderYear: '3rd year',
+  teamLeaderYear: 'Y23',
   members: []
 };
 
@@ -26,7 +28,7 @@ const medicalExtras = {
   patientName: 'Alex Fernandes',
   patientId: 'USN-1001',
   patientPhone: '9876543210',
-  patientYear: '3rd year'
+  patientYear: 'Y23'
 };
 
 describe('CreateEventRequestSchema', () => {
@@ -231,5 +233,18 @@ describe('CreateFacultySchema', () => {
       initialPassword: 'TempPass123!'
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('year and phone rules', () => {
+  it('accepts only Y23, Y24, Y25', () => {
+    expect(yearField.safeParse('Y24').success).toBe(true);
+    expect(yearField.safeParse('3rd year').success).toBe(false);
+    expect(yearField.safeParse('Y26').success).toBe(false);
+  });
+  it('accepts only 10 digit phone numbers', () => {
+    expect(phoneField.safeParse('9876543210').success).toBe(true);
+    expect(phoneField.safeParse('+919876543210').success).toBe(false);
+    expect(phoneField.safeParse('98765 4321').success).toBe(false);
   });
 });

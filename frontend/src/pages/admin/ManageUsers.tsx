@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { Link } from 'react-router-dom';
 import { request, ApiRequestError } from '../../lib/api';
 import { DownloadExcel } from '../../components/common/DownloadExcel';
 import { Button } from '../../components/ui/button';
@@ -257,17 +258,18 @@ export function ManageUsers() {
   return (
     <div className="space-y-6">
       <header className="border-b border-line pb-5">
-        <h1 className="page-title">Manage people</h1>
-        <p className="page-sub">
-          Every account detail is editable here: role, designation, contact, team, counsellor and password.
-        </p>
+        <h1 className="page-title">People</h1>
+        <p className="page-sub">Students and faculty. Click Edit to change anything about an account.</p>
         <div className="mt-4 flex flex-wrap gap-2">
+          <Link to="/admin/import" className="inline-flex items-center rounded-md border border-line px-3 py-1.5 text-sm">Import from Excel</Link>
           <DownloadExcel endpoint="/api/admin/report/students" label="Download students (Excel)" filename="students" sheetName="Students" />
           <DownloadExcel endpoint="/api/admin/report/approvals" label="Download approvals (Excel)" filename="approvals" sheetName="Approvals" />
         </div>
       </header>
 
-      <Card>
+      <details className="rounded-lg border border-line bg-card p-4">
+      <summary className="cursor-pointer text-sm font-semibold">Add a faculty member</summary>
+      <Card className="mt-4">
         <CardHeader>
           <CardTitle>Create faculty account</CardTitle>
           <CardDescription>
@@ -294,7 +296,7 @@ export function ManageUsers() {
             </div>
             <div>
               <label htmlFor="faculty-phone" className="label">Phone number</label>
-              <Input id="faculty-phone" type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
+              <Input id="faculty-phone" type="tel" inputMode="numeric" maxLength={10} value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
             </div>
             <div>
               <label htmlFor="faculty-designation" className="label">Designation</label>
@@ -327,6 +329,7 @@ export function ManageUsers() {
           </Button>
         </CardContent>
       </Card>
+      </details>
 
       {credentials && (
         <Card className="border-primary-500/40 bg-primary-50/40">
@@ -532,7 +535,7 @@ export function ManageUsers() {
               </div>
               <div>
                 <label htmlFor="edit-year" className="label">Year</label>
-                <Input id="edit-year" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
+                <Input id="edit-year" placeholder="Y23 / Y24 / Y25" maxLength={3} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
               </div>
               <div>
                 <label htmlFor="edit-student-id" className="label">Student ID</label>

@@ -204,7 +204,7 @@ export function ProfilePage() {
           </div>
           <div>
             <label htmlFor="profile-phone" className="label">Phone number</label>
-            <Input id="profile-phone" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <Input id="profile-phone" type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </div>
 
           {isStudent && (
@@ -215,7 +215,7 @@ export function ProfilePage() {
               </div>
               <div>
                 <label htmlFor="profile-year" className="label">Year</label>
-                <Input id="profile-year" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
+                <Input id="profile-year" placeholder="Y23 / Y24 / Y25" maxLength={3} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
               </div>
               <div>
                 <label htmlFor="profile-team" className="label">Team</label>

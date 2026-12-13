@@ -1,7 +1,8 @@
-import * as XLSX from 'xlsx';
 
 // Writes one sheet with a bold-free but tidy layout: sized columns and a filter on the header row.
-export function downloadWorkbook(filename: string, sheetName: string, rows: Record<string, unknown>[]) {
+// xlsx is loaded on demand so it stays out of the first page load.
+export async function downloadWorkbook(filename: string, sheetName: string, rows: Record<string, unknown>[]) {
+  const XLSX = await import('xlsx');
   const ws = XLSX.utils.json_to_sheet(rows);
   const headers = rows.length ? Object.keys(rows[0]) : [];
   ws['!cols'] = headers.map((h) => ({

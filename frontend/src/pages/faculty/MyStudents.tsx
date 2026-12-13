@@ -25,16 +25,15 @@ interface StudentDetail {
 }
 
 const YEARS = [
-  { key: 'first', label: 'First Year', match: /^(1|i|first|1st)/i },
-  { key: 'second', label: 'Second Year', match: /^(2|ii|second|2nd)/i },
-  { key: 'third', label: 'Third Year', match: /^(3|iii|third|3rd)/i },
-  { key: 'fourth', label: 'Fourth Year', match: /^(4|iv|fourth|4th)/i }
+  { key: 'Y23', label: 'Y23' },
+  { key: 'Y24', label: 'Y24' },
+  { key: 'Y25', label: 'Y25' }
 ] as const;
 
+// Students whose year is not Y23/Y24/Y25 land in 'other' (shown as Year not set).
 function yearKey(value: string | null | undefined): string {
-  const text = (value || '').trim();
-  const found = YEARS.find((y) => y.match.test(text));
-  return found?.key || 'other';
+  const text = (value || '').trim().toUpperCase();
+  return YEARS.some((y) => y.key === text) ? text : 'other';
 }
 
 export function MyStudents() {

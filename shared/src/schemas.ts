@@ -21,18 +21,16 @@ export const RequestTypeSchema = z.enum(['event', 'medical']);
 export const DecisionTypeSchema = z.enum(['approved', 'rejected']);
 export const DocumentCategorySchema = z.enum(['medical_proof', 'event_proof']);
 
-const phoneField = z
-  .string()
-  .trim()
-  .min(7, 'Phone number must have at least 7 digits')
-  .max(20, 'Phone number is too long')
-  .regex(/^[0-9+\-\s]+$/, 'Phone number can contain digits, spaces, + and - only');
+export const phoneField = z.string().trim().regex(/^\d{10}$/, 'Phone number must be exactly 10 digits');
+
+// Student year code: Y23, Y24 or Y25 only.
+export const yearField = z.string().trim().regex(/^Y(23|24|25)$/, 'Year must be Y23, Y24 or Y25');
 
 const teamMemberSchema = z.object({
   name: z.string().trim().min(2, 'Member name is required').max(100),
   id: z.string().trim().min(1, 'Member ID is required').max(50),
   phone: phoneField,
-  year: z.string().trim().min(1, 'Member year is required').max(20)
+  year: yearField
 });
 export type TeamMemberInput = z.infer<typeof teamMemberSchema>;
 
@@ -96,7 +94,7 @@ export const StudentRegisterSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
   dept: z.string().min(2, 'Branch is required').max(80),
   studentId: z.string().trim().min(1, 'Student ID is required').max(50),
-  year: z.string().trim().min(1, 'Year is required').max(20),
+  year: yearField,
   phone: phoneField,
   turnstileToken: z.string().optional()
 });
@@ -107,7 +105,7 @@ export const ProfileUpdateSchema = z.object({
   name: z.string().min(2).max(100).optional(),
   dept: z.string().min(2).max(80).optional(),
   phone: phoneField.optional().nullable(),
-  year: z.string().trim().max(20).optional().nullable(),
+  year: yearField.optional().nullable(),
   studentId: z.string().trim().max(50).optional().nullable(),
   empId: z.string().trim().max(50).optional().nullable(),
   displayName: z.string().trim().max(80).optional().nullable(),
@@ -132,12 +130,12 @@ export const CreateEventRequestSchema = z
     requesterName: z.string().trim().min(2, 'Your name is required').max(100),
     requesterId: z.string().trim().min(1, 'Your student ID is required').max(50),
     requesterPhone: phoneField,
-    requesterYear: z.string().trim().min(1, 'Your year is required').max(20),
+    requesterYear: yearField,
     teamName: z.string().trim().min(2, 'Team name is required').max(100),
     teamLeaderName: z.string().trim().min(2, 'Team leader name is required').max(100),
     teamLeaderId: z.string().trim().min(1, 'Team leader ID is required').max(50),
     teamLeaderPhone: phoneField,
-    teamLeaderYear: z.string().trim().min(1, 'Team leader year is required').max(20),
+    teamLeaderYear: yearField,
     members: z.array(teamMemberSchema).max(30, 'A team can have at most 30 members').default([]),
     idempotencyKey: z.string().uuid('Idempotency key must be a valid UUID')
   })
@@ -156,7 +154,7 @@ export const CreateMedicalRequestSchema = z
     patientName: z.string().trim().min(2, 'Patient name is required').max(100),
     patientId: z.string().trim().min(1, 'Student ID is required').max(50),
     patientPhone: phoneField,
-    patientYear: z.string().trim().min(1, 'Year is required').max(20),
+    patientYear: yearField,
     idempotencyKey: z.string().uuid('Idempotency key must be a valid UUID')
   })
   .refine((data) => new Date(data.leaveEnd) >= new Date(data.leaveStart), {
@@ -227,7 +225,7 @@ export const UpdateProfileStatusSchema = z.object({
   name: z.string().min(2).max(100).optional(),
   dept: z.string().min(2).max(80).optional(),
   phone: phoneField.optional().nullable(),
-  year: z.string().trim().max(20).optional().nullable(),
+  year: yearField.optional().nullable(),
   studentId: z.string().trim().max(50).optional().nullable(),
   empId: z.string().trim().max(50).optional().nullable(),
   displayName: z.string().trim().max(80).optional().nullable(),
@@ -265,8 +263,8 @@ export const ImportRowSchema = z.object({
   email: z.string().email('Valid email required').trim().toLowerCase(),
   studentId: z.string().trim().max(50).optional().nullable(),
   empId: z.string().trim().max(50).optional().nullable(),
-  year: z.string().trim().max(20).optional().nullable(),
-  phone: z.string().trim().max(20).optional().nullable(),
+  year: yearField.optional().nullable(),
+  phone: phoneField.optional().nullable(),
   dept: z.string().trim().max(80).optional().nullable(),
   teamName: z.string().trim().max(100).optional().nullable(),
   counsellor: z.string().trim().max(150).optional().nullable(),

@@ -27,7 +27,7 @@ export function DownloadExcel({
         return;
       }
       const date = new Date().toISOString().slice(0, 10);
-      downloadWorkbook(`${filename}_${date}.xlsx`, sheetName, res.rows);
+      await downloadWorkbook(`${filename}_${date}.xlsx`, sheetName, res.rows);
       toast.success(`Downloaded ${res.rows.length} rows.`);
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : 'Could not download the report.');

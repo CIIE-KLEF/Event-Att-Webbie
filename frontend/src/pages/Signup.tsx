@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { phoneField, yearField } from '@cii/shared';
 import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -16,11 +17,8 @@ const signupSchema = z.object({
   name: z.string().min(2, 'Enter your full name'),
   dept: z.string().min(2, 'Enter your branch'),
   studentId: z.string().min(1, 'Enter your student ID'),
-  year: z.string().min(1, 'Enter your year'),
-  phone: z
-    .string()
-    .min(7, 'Enter a valid phone number')
-    .regex(/^[0-9+\-\s]+$/, 'Digits, spaces, + and - only')
+  year: yearField,
+  phone: phoneField
 });
 type SignupInput = z.infer<typeof signupSchema>;
 
@@ -98,12 +96,12 @@ export function SignupPage() {
           </div>
           <div>
             <label htmlFor="signup-year" className="label">Year</label>
-            <Input id="signup-year" placeholder="3rd year" {...register('year')} aria-invalid={!!errors.year} />
+            <Input id="signup-year" placeholder="Y23 / Y24 / Y25" maxLength={3} {...register('year')} aria-invalid={!!errors.year} />
             {errors.year && <p className="field-error">{errors.year.message}</p>}
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="signup-phone" className="label">Phone number</label>
-            <Input id="signup-phone" type="tel" {...register('phone')} aria-invalid={!!errors.phone} />
+            <Input id="signup-phone" type="tel" inputMode="numeric" maxLength={10} {...register('phone')} aria-invalid={!!errors.phone} />
             {errors.phone && <p className="field-error">{errors.phone.message}</p>}
           </div>
         </div>
