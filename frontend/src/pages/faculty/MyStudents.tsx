@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { request, ApiRequestError } from '../../lib/api';
+import { groupByYearAndTeam } from '../../lib/studentGroups';
 import { DownloadExcel } from '../../components/common/DownloadExcel';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/button';
@@ -84,6 +85,37 @@ export function MyStudents() {
     enabled: !!openId
   });
 
+  const renderStudent = (s: AssignedStudent) => (
+    <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{s.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {s.student_id || 'No ID'} · {s.year || 'Year not set'} · {s.dept}
+                      {s.team_name ? ` · ${s.team_name}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={s.status === 'active' ? 'success' : 'destructive'}>{s.status}</Badge>
+                    <Button variant="outline" size="sm" onClick={() => setOpenId(s.id)}>
+                      Open profile
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      disabled={removeMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Remove ${s.name}? Their login is deleted. This cannot be undone.`)) {
+                          removeMutation.mutate(s.id);
+                        }
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </li>
+  );
+
   return (
     <div className="space-y-6">
       <header className="border-b border-line pb-5">
@@ -160,38 +192,23 @@ export function MyStudents() {
               No students match this view. An administrator assigns students to counsellors.
             </p>
           ) : (
-            <ul className="divide-y divide-line">
-              {visible.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">{s.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {s.student_id || 'No ID'} · {s.year || 'Year not set'} · {s.dept}
-                      {s.team_name ? ` · ${s.team_name}` : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant={s.status === 'active' ? 'success' : 'destructive'}>{s.status}</Badge>
-                    <Button variant="outline" size="sm" onClick={() => setOpenId(s.id)}>
-                      Open profile
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger"
-                      disabled={removeMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Remove ${s.name}? Their login is deleted. This cannot be undone.`)) {
-                          removeMutation.mutate(s.id);
-                        }
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+          <div className="space-y-5">
+            {groupByYearAndTeam(visible).map((group) => (
+              <section key={group.year} className="space-y-2">
+                <h3 className="text-sm font-semibold">
+                  {group.year === 'other' ? 'Year not set' : group.year} · {group.count} students
+                </h3>
+                {group.teams.map((team) => (
+                  <details key={team.key || 'no-team'} className="rounded-md border border-line" open>
+                    <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                      {team.name} · {team.members.length} {team.members.length === 1 ? 'member' : 'members'}
+                    </summary>
+                    <ul className="divide-y divide-line px-3">{team.members.map(renderStudent)}</ul>
+                  </details>
+                ))}
+              </section>
+            ))}
+          </div>
           )}
         </CardContent>
       </Card>
