@@ -11,6 +11,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { useDraftAutosave } from '../../hooks/useIndexedDB';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { FileDropzone } from '../../components/common/FileDropzone';
+import { buildProofPdf } from '../../lib/proof';
 import { Textarea } from '../../components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 
@@ -26,13 +28,12 @@ const MedicalFormSchema = z.object({
 
 type MedicalFormInput = z.infer<typeof MedicalFormSchema>;
 
-const MAX_SIZE = 3 * 1024 * 1024;
 
 export function NewMedicalLeave() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { profile } = useAuth();
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const { saveDraft, loadDraft, clearDraft } = useDraftAutosave('draft:new-medical');
@@ -85,33 +86,18 @@ export function NewMedicalLeave() {
     return () => clearInterval(interval);
   }, [isDirty, values, saveDraft]);
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) {
-      setFile(null);
-      return;
-    }
-    if (f.type !== 'application/pdf') {
-      toast.error('Only PDF files are accepted for medical proof.');
-      return;
-    }
-    if (f.size > MAX_SIZE) {
-      toast.error(`File is ${(f.size / 1024 / 1024).toFixed(1)} MB. Maximum is 3 MB.`);
-      return;
-    }
-    setFile(f);
-  }
-
   const mutation = useMutation({
     mutationFn: async (payload: MedicalFormInput): Promise<{ requestId: string }> => {
+      // Build the proof first, so a failed merge does not leave a request without its proof.
+      const proof = files.length ? await buildProofPdf(files) : null;
       const idempotencyKey = crypto.randomUUID();
       const createRes = await request<{ success: boolean; request: { id: string } }>('/api/requests/medical', {
         method: 'POST',
         body: JSON.stringify({ ...payload, idempotencyKey })
       });
-      if (file) {
+      if (proof) {
         const fd = new FormData();
-        fd.append('file', file);
+        fd.append('file', proof);
         fd.append('category', 'medical_proof');
         fd.append('requestId', createRes.request.id);
         await requestUpload('/api/documents/upload', fd);
@@ -133,8 +119,8 @@ export function NewMedicalLeave() {
   });
 
   const onSubmit = handleSubmit((payload) => {
-    if (!file) {
-      toast.error('Please attach your medical proof PDF (up to 3 MB).');
+    if (files.length === 0) {
+      toast.error('Please attach your medical proof (PDF, JPG or PNG, up to 3 MB each).');
       return;
     }
     if (navigator.onLine === false) {
@@ -205,19 +191,8 @@ export function NewMedicalLeave() {
             </div>
 
             <div>
-              <label htmlFor="medicalFile" className="label">Medical proof (PDF, max 3 MB)</label>
-              <Input
-                id="medicalFile"
-                type="file"
-                accept="application/pdf"
-                onChange={handleFileChange}
-                className="file:mr-3 file:rounded-md file:border-0 file:bg-primary-600 file:px-3 file:py-1.5 file:text-sm file:text-white"
-              />
-              {file && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Selected: {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
-                </p>
-              )}
+              <label htmlFor="medicalFile" className="label">Medical proof</label>
+              <FileDropzone id="medicalFile" files={files} onChange={setFiles} disabled={submitting || mutation.isPending} />
             </div>
           </CardContent>
         </Card>

@@ -115,17 +115,25 @@ export function StudentDashboard() {
             {(data?.recentActivity || []).map((item) => {
               const { variant, label, icon } = statusBadgeVariant(item.status);
               return (
-                <li key={`${item.type}-${item.id}`} className="data-row">
+                <li key={`${item.type}-${item.id}`}>
+                  <Link
+                    to={item.type === 'event' ? `/event/${item.id}` : `/medical/${item.id}`}
+                    className="data-row transition-colors hover:bg-muted/40"
+                  >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{item.title}</p>
                     <p className="mt-0.5 text-[12px] text-muted-foreground">
                       {item.type === 'event' ? 'Event permission' : 'Medical leave'} ·{' '}
                       {formatDateTime(item.updatedAt)}
+                      {item.type === 'event' && (item.status === 'Approved' || item.status === 'Proof Pending') && (
+                        <span className="font-medium text-accent-600"> · Open to upload proof</span>
+                      )}
                     </p>
                   </div>
                   <Badge variant={variant}>
                     <span aria-hidden="true">{icon}</span> {label}
                   </Badge>
+                  </Link>
                 </li>
               );
             })}

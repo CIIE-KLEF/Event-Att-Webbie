@@ -19,6 +19,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../..
 import { RequestTimeline } from '../../components/timeline/RequestTimeline';
 import { SkeletonList } from '../../components/common/Skeleton';
 import { formatDate, formatDateTime, formatBytes } from '../../lib/utils';
+import { FileDropzone } from '../../components/common/FileDropzone';
+import { buildProofPdf } from '../../lib/proof';
 import { useState } from 'react';
 
 interface RequestDetailData {
@@ -38,8 +40,6 @@ interface RequestDetailData {
   } | null;
 }
 
-const MAX_SIZE = 3 * 1024 * 1024;
-
 export function RequestDetailPage() {
   const { id = '' } = useParams();
   const location = useLocation();
@@ -54,12 +54,13 @@ export function RequestDetailPage() {
     enabled: !!id
   });
 
-  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofFiles, setProofFiles] = useState<File[]>([]);
 
   const uploadProof = useMutation({
-    mutationFn: async (file: File) => {
+    mutationFn: async (files: File[]) => {
+      const proof = await buildProofPdf(files);
       const form = new FormData();
-      form.append('file', file);
+      form.append('file', proof);
       form.append('category', 'event_proof');
       form.append('requestId', id);
       await requestUpload('/api/documents/upload', form);
@@ -67,7 +68,7 @@ export function RequestDetailPage() {
     onSuccess: () => {
       toast.success('Proof uploaded. A reviewer will verify it shortly.');
       queryClient.invalidateQueries({ queryKey: ['request', type, id] });
-      setProofFile(null);
+      setProofFiles([]);
     },
     onError: (err: unknown) => {
       const msg = err instanceof ApiRequestError ? err.message : 'Upload failed. Please try again.';
@@ -237,7 +238,7 @@ export function RequestDetailPage() {
           <CardTitle>Documents</CardTitle>
           <CardDescription>
             {isEvent
-              ? 'Upload a participation certificate or proof (PDF, JPG, PNG, max 3 MB) after the event.'
+              ? 'Upload a participation certificate or proof after the event (PDF, JPG or PNG, up to 3 MB each). Several files are merged into one PDF.'
               : 'Medical proof is visible only to you and the assigned reviewers.'}
           </CardDescription>
         </CardHeader>
@@ -263,35 +264,21 @@ export function RequestDetailPage() {
             ))}
 
           {canUploadProof && (
-            <div className="border-t pt-3">
-              <label htmlFor="proof-upload" className="label">
-                Upload participation proof (max 3 MB)
-              </label>
-              <input
+            <div className="border-t pt-3 space-y-2">
+              <label htmlFor="proof-upload" className="label">Upload participation proof</label>
+              <FileDropzone
                 id="proof-upload"
-                type="file"
-                accept="application/pdf,image/jpeg,image/png"
-                className="w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary-600 file:px-3 file:py-1.5 file:text-sm file:text-white"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] || null;
-                  if (f && f.size > MAX_SIZE) {
-                    toast.error(`File is ${(f.size / 1024 / 1024).toFixed(1)} MB. Maximum is 3 MB.`);
-                    setProofFile(null);
-                    e.target.value = '';
-                    return;
-                  }
-                  setProofFile(f);
-                }}
+                files={proofFiles}
+                onChange={setProofFiles}
+                disabled={uploadProof.isPending}
               />
-              <div className="mt-2 flex gap-2">
-                <Button
-                  size="sm"
-                  disabled={!proofFile || uploadProof.isPending}
-                  onClick={() => proofFile && uploadProof.mutate(proofFile)}
-                >
-                  {uploadProof.isPending ? 'Uploading…' : 'Upload proof'}
-                </Button>
-              </div>
+              <Button
+                size="sm"
+                disabled={proofFiles.length === 0 || uploadProof.isPending}
+                onClick={() => uploadProof.mutate(proofFiles)}
+              >
+                {uploadProof.isPending ? 'Uploading…' : 'Upload proof'}
+              </Button>
             </div>
           )}
         </CardContent>
