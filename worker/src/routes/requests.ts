@@ -50,25 +50,51 @@ async function recordIdempotency(
   });
 }
 
-// 1. Dashboard Stats
+// 1. Dashboard Stats. Faculty see counts only for requests they can review.
 requests.get('/stats', requireAuth, async (c) => {
   const user = c.get('authUser');
   const profile = c.get('profile');
   const supabase = getSupabase(c.env);
+  const ZERO = '00000000-0000-0000-0000-000000000000';
 
   let eventQuery = supabase.from('event_requests').select('id, status', { count: 'exact' }).is('deleted_at', null);
   let medicalQuery = supabase.from('medical_requests').select('id, status', { count: 'exact' }).is('deleted_at', null);
+  let recentEvents = supabase.from('event_requests').select('id, event_name, status, updated_at').is('deleted_at', null).order('updated_at', { ascending: false }).limit(5);
+  let recentMedicals = supabase.from('medical_requests').select('id, reason, status, updated_at').is('deleted_at', null).order('updated_at', { ascending: false }).limit(5);
+
+  // Whether this user holds an approval step, so they can act on that type.
+  let holds = { event: true, medical: true };
 
   if (profile.role === 'student') {
     eventQuery = eventQuery.eq('student_id', user.id);
     medicalQuery = medicalQuery.eq('student_id', user.id);
+    recentEvents = recentEvents.eq('student_id', user.id);
+    recentMedicals = recentMedicals.eq('student_id', user.id);
+  } else if (profile.role === 'faculty') {
+    const eventSteps = await getResolvedSteps(c.env, 'event');
+    const medicalSteps = await getResolvedSteps(c.env, 'medical');
+    const { data: mine } = await supabase.from('profiles').select('id').eq('role', 'student').eq('counsellor_id', user.id);
+    const myIds = (mine || []).map((r) => r.id);
+    holds = {
+      event: eventSteps.some((s) => s.faculty_id === user.id),
+      medical: medicalSteps.some((s) => s.faculty_id === user.id)
+    };
+    // Same visibility as the request list: approvers see all, others see their own students.
+    if (!holds.event) {
+      eventQuery = myIds.length ? eventQuery.in('student_id', myIds) : eventQuery.eq('id', ZERO);
+      recentEvents = myIds.length ? recentEvents.in('student_id', myIds) : recentEvents.eq('id', ZERO);
+    }
+    if (!holds.medical) {
+      medicalQuery = myIds.length ? medicalQuery.in('student_id', myIds) : medicalQuery.eq('id', ZERO);
+      recentMedicals = myIds.length ? recentMedicals.in('student_id', myIds) : recentMedicals.eq('id', ZERO);
+    }
   }
 
-  const [eventRes, medicalRes] = await Promise.all([eventQuery, medicalQuery]);
+  const [eventRes, medicalRes, eventsRecent, medicalsRecent] = await Promise.all([eventQuery, medicalQuery, recentEvents, recentMedicals]);
 
   const allRequests = [
-    ...(eventRes.data || []).map((r) => ({ ...r, type: 'event' })),
-    ...(medicalRes.data || []).map((r) => ({ ...r, type: 'medical' }))
+    ...(eventRes.data || []).map((r) => ({ ...r, type: 'event' as const })),
+    ...(medicalRes.data || []).map((r) => ({ ...r, type: 'medical' as const }))
   ];
 
   const pendingCount = allRequests.filter((r) => r.status === 'Pending' || r.status === 'Partially Approved').length;
@@ -76,27 +102,15 @@ requests.get('/stats', requireAuth, async (c) => {
   const rejectedCount = allRequests.filter((r) => r.status === 'Rejected').length;
   const completedCount = allRequests.filter((r) => r.status === 'Completed').length;
 
-  // Recent activity
-  let recentEvents = supabase
-    .from('event_requests')
-    .select('id, event_name, status, updated_at')
-    .is('deleted_at', null)
-    .order('updated_at', { ascending: false })
-    .limit(5);
-
-  let recentMedicals = supabase
-    .from('medical_requests')
-    .select('id, reason, status, updated_at')
-    .is('deleted_at', null)
-    .order('updated_at', { ascending: false })
-    .limit(5);
-
-  if (profile.role === 'student') {
-    recentEvents = recentEvents.eq('student_id', user.id);
-    recentMedicals = recentMedicals.eq('student_id', user.id);
+  // Pending requests this faculty member can still decide: they hold the step and have not decided yet.
+  let awaitingMyDecision = 0;
+  if (profile.role === 'faculty') {
+    const { data: decided } = await supabase.from('approvals').select('request_id').eq('approver_id', user.id);
+    const done = new Set((decided || []).map((a) => a.request_id));
+    awaitingMyDecision = allRequests.filter(
+      (r) => (r.status === 'Pending' || r.status === 'Partially Approved') && holds[r.type] && !done.has(r.id)
+    ).length;
   }
-
-  const [eventsRecent, medicalsRecent] = await Promise.all([recentEvents, recentMedicals]);
 
   const recentActivity = [
     ...(eventsRecent.data || []).map((r) => ({
@@ -122,6 +136,7 @@ requests.get('/stats', requireAuth, async (c) => {
     approvedCount,
     rejectedCount,
     completedCount,
+    awaitingMyDecision,
     recentActivity
   });
 });

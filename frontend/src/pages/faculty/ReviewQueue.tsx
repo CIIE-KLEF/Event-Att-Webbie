@@ -139,11 +139,24 @@ export function ReviewQueue() {
 
   const activeStep = activeItem ? myStep(activeItem.request_type) : undefined;
 
+  const statsQuery = useQuery({
+    queryKey: ['requests', 'faculty-stats', profile?.id],
+    queryFn: () =>
+      request<{ pendingCount: number; approvedCount: number; rejectedCount: number; awaitingMyDecision: number }>('/api/requests/stats')
+  });
+  const stats = statsQuery.data;
+  const summary = [
+    { label: 'Awaiting my decision', value: stats?.awaitingMyDecision, tone: 'text-primary-700' },
+    { label: 'Pending', value: stats?.pendingCount, tone: 'text-amber-600' },
+    { label: 'Approved', value: stats?.approvedCount, tone: 'text-success' },
+    { label: 'Rejected', value: stats?.rejectedCount, tone: 'text-danger' }
+  ];
+
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-5">
         <div>
-          <h1 className="page-title">Review queue</h1>
+          <h1 className="page-title">Faculty dashboard</h1>
           <p className="page-sub">
             Requests waiting for your decision.
             {activeStep ? ` You are shown to students as “${activeStep.shown_name}”.` : ''}
@@ -162,6 +175,17 @@ export function ReviewQueue() {
           ))}
         </select>
       </header>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {summary.map((card) => (
+          <Card key={card.label}>
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">{card.label}</p>
+              <p className={`text-2xl font-semibold ${card.tone}`}>{card.value ?? '—'}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
 
       {isLoading ? (
         <SkeletonList count={4} />
