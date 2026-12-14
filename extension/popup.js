@@ -5,21 +5,22 @@ const fillBtn = document.getElementById('fill');
 
 function say(text) { status.textContent = text; }
 
-async function readSession(tabId) {
-  // Reads the student's own Supabase session from the portal tab. Nothing else is read.
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId },
-    func: () => {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (/^sb-.*-auth-token$/.test(key)) {
-          try { return JSON.parse(localStorage.getItem(key)).access_token || null; } catch { return null; }
-        }
-      }
-      return null;
+// Runs inside the portal tab, so the request comes from the portal's own origin.
+// It reads only the student's own sign-in token from the page's storage and asks the API for their profile.
+function loadProfileInPortal(apiBase) {
+  let token = null;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (/^sb-.*-auth-token$/.test(key)) {
+      try { token = JSON.parse(localStorage.getItem(key)).access_token || null; } catch { token = null; }
+      break;
     }
-  });
-  return result;
+  }
+  if (!token) return { error: 'signed-out' };
+  return fetch(apiBase + '/api/profile', { headers: { Authorization: 'Bearer ' + token } })
+    .then((r) => (r.ok ? r.json() : { error: 'failed' }))
+    .then((body) => (body.profile ? { profile: body.profile } : body))
+    .catch(() => ({ error: 'failed' }));
 }
 
 document.getElementById('sync').addEventListener('click', async () => {
@@ -29,19 +30,21 @@ document.getElementById('sync').addEventListener('click', async () => {
     say('Open the portal in this browser and sign in, then try again.');
     return;
   }
-  const token = await readSession(tabs[0].id);
-  if (!token) {
+  const [{ result }] = await chrome.scripting.executeScript({
+    target: { tabId: tabs[0].id },
+    func: loadProfileInPortal,
+    args: [API]
+  });
+  if (!result || result.error === 'signed-out') {
     say('Sign in to the portal first, then try again.');
     return;
   }
-  const res = await fetch(API + '/api/profile', { headers: { Authorization: 'Bearer ' + token } });
-  if (!res.ok) {
+  if (result.error) {
     say('Could not load your profile. Sign in to the portal again.');
     return;
   }
-  const body = await res.json();
-  await chrome.storage.session.set({ profile: body.profile });
-  say('Profile loaded for ' + body.profile.name + '. Open the form and click Fill.');
+  await chrome.storage.session.set({ profile: result.profile });
+  say('Profile loaded for ' + result.profile.name + '. Open the form and click Fill.');
   fillBtn.disabled = false;
 });
 
