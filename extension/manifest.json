@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "CIIE Form Autofill",
+  "version": "1.0.0",
+  "description": "Fills the first applicant's details on a form from your CIIE portal profile. Only runs when you click it. Never submits.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://ciie-portal.pages.dev/*"],
+  "action": { "default_popup": "popup.html", "default_title": "CIIE Autofill" }
+}
