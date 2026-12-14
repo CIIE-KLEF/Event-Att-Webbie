@@ -224,15 +224,16 @@ describe('CreateFacultySchema', () => {
     expect(result.success).toBe(true);
   });
 
-  it('rejects invalid designation', () => {
+  it('accepts custom designation text and rejects a one-letter value', () => {
     const result = CreateFacultySchema.safeParse({
       email: 'new.prof@ciie.edu.in',
       name: 'Dr. New Professor',
       dept: 'Mechanical Engineering',
-      designation: 'invalid_role',
+      designation: 'Research Lead',
       initialPassword: 'TempPass123!'
     });
-    expect(result.success).toBe(false);
+    expect(result.success).toBe(true);
+    expect(CreateFacultySchema.safeParse({ email: 'a@b.in', name: 'Dr. X', dept: 'CSE', designation: 'x', initialPassword: 'TempPass123!' }).success).toBe(false);
   });
 });
 

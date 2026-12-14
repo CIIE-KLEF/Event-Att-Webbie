@@ -16,6 +16,7 @@ import { listFaculty } from '../services/approvals';
 import { encryptSecret, decryptSecret } from '../services/secrets';
 import { historyCount } from '../services/removal';
 import { studentRows, approvalRows } from '../services/reports';
+import { canonicalDesignation } from '../services/designations';
 import { sha256Hex } from '../services/mfa';
 import type { Env } from '../config';
 
@@ -97,7 +98,7 @@ admin.post(
     const { error: profileErr } = await supabase.from('profiles').insert({
       id: userData.user.id,
       role: 'faculty',
-      designation: body.designation,
+      designation: await canonicalDesignation(c.env, body.designation),
       is_counsellor: body.isCounsellor ?? false,
       must_change_password: true,
       temp_password_expires_at: expiresAt,
@@ -162,7 +163,9 @@ admin.patch(
     };
     if (body.status !== undefined) updates.status = body.status;
     if (body.role !== undefined) updates.role = body.role;
-    if (body.designation !== undefined) updates.designation = body.designation;
+    if (body.designation !== undefined) {
+      updates.designation = body.designation ? await canonicalDesignation(c.env, body.designation) : null;
+    }
     if (body.isCounsellor !== undefined) updates.is_counsellor = body.isCounsellor;
     if (body.name !== undefined) updates.name = body.name;
     if (body.dept !== undefined) updates.dept = body.dept;

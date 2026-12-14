@@ -24,6 +24,12 @@ export const DESIGNATION_LABELS: Record<FacultyDesignation, string> = {
   associate_professor: 'Associate Professor'
 };
 
+/** Label for a stored designation: predefined keys get their name, custom text is shown as typed. */
+export function designationLabel(value: string | null | undefined): string {
+  if (!value) return '';
+  return (DESIGNATION_LABELS as Record<string, string>)[value] ?? value;
+}
+
 export type UserStatus = 'active' | 'deactivated';
 
 export type RequestStatus =

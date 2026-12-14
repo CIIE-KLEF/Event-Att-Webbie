@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
-import { ProfileUpdateSchema, PaginationQuerySchema } from '@cii/shared';
+import { ProfileUpdateSchema, PaginationQuerySchema, DesignationInputSchema } from '@cii/shared';
+import { canonicalDesignation } from '../services/designations';
 import { createAuthClient, getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { requireAuth, requireRole } from '../middleware/auth';
@@ -168,6 +169,30 @@ profileRoutes.get(
     const faculty = await listFaculty(c.env);
     const counsellors = faculty.filter((f) => f.is_counsellor);
     return c.json({ data: counsellors });
+  }
+);
+
+// Designations in use or predefined, for suggestions in forms.
+profileRoutes.get('/designations', requireAuth, async (c) => {
+  const { data, error } = await getSupabase(c.env).from('designations').select('label').order('label');
+  if (error) return errorResponse(c, 500, 'DB_ERROR', 'Could not load designations.');
+  return c.json({ data: (data || []).map((d) => d.label) });
+});
+
+// Faculty change their own designation. Admin can change any account in People.
+profileRoutes.patch(
+  '/designation',
+  requireAuth,
+  requireRole('faculty'),
+  zValidator('json', z.object({ designation: DesignationInputSchema })),
+  async (c) => {
+    const user = c.get('authUser');
+    const { designation } = c.req.valid('json');
+    const label = await canonicalDesignation(c.env, designation);
+    const { error } = await getSupabase(c.env).from('profiles').update({ designation: label, updated_at: new Date().toISOString() }).eq('id', user.id);
+    if (error) return errorResponse(c, 500, 'DB_ERROR', 'Could not save the designation.');
+    await logAudit(c.env, user.id, 'UPDATE_DESIGNATION', 'profiles', user.id, null, { designation: label }, c.req.header('CF-Connecting-IP') || '');
+    return c.json({ designation: label });
   }
 );
 

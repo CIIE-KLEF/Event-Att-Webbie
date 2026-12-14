@@ -8,6 +8,8 @@ export const FacultyDesignationSchema = z.enum([
   'deputy_hod',
   'associate_professor'
 ]);
+// Any designation: a predefined one or custom text (the Worker stores one copy per name).
+export const DesignationInputSchema = z.string().trim().min(2, 'Designation must be at least 2 characters').max(80);
 export const UserStatusSchema = z.enum(['active', 'deactivated']);
 export const RequestStatusSchema = z.enum([
   'Pending',
@@ -209,7 +211,7 @@ export const CreateFacultySchema = z.object({
   empId: z.string().trim().max(50).optional().nullable(),
   phone: phoneField.optional().nullable(),
   displayName: z.string().trim().max(80).optional().nullable(),
-  designation: FacultyDesignationSchema,
+  designation: DesignationInputSchema,
   isCounsellor: z.boolean().optional(),
   initialPassword: z.string().min(8, 'Password must be at least 8 characters').optional()
 });
@@ -220,7 +222,7 @@ export const UpdateProfileStatusSchema = z.object({
   userId: z.string().uuid().optional(),
   status: UserStatusSchema.optional(),
   role: UserRoleSchema.optional(),
-  designation: FacultyDesignationSchema.optional().nullable(),
+  designation: DesignationInputSchema.optional().nullable(),
   isCounsellor: z.boolean().optional(),
   name: z.string().min(2).max(100).optional(),
   dept: z.string().min(2).max(80).optional(),

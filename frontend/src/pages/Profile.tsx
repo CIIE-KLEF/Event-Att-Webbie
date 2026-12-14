@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../co
 import { SkeletonList } from '../components/common/Skeleton';
 import type { Profile } from '@shared/types';
 
-import { DESIGNATION_LABELS } from '@shared/types';
+import { designationLabel } from '@shared/types';
 
 export function ProfilePage() {
   const { profile } = useAuth();
@@ -63,6 +63,26 @@ export function ProfilePage() {
     };
     reader.readAsDataURL(file);
   }
+
+  // Faculty change their own designation here. Saved text is checked and stored once.
+  const [designationDraft, setDesignationDraft] = useState<string | null>(null);
+  const { data: designationOptionsData } = useQuery({
+    queryKey: ['designations'],
+    queryFn: () => request<{ data: string[] }>('/api/profile/designations')
+  });
+  const designationSave = useMutation({
+    mutationFn: (value: string) =>
+      request<{ designation: string }>('/api/profile/designation', {
+        method: 'PATCH',
+        body: JSON.stringify({ designation: value })
+      }),
+    onSuccess: () => {
+      toast.success('Designation saved');
+      setDesignationDraft(null);
+      queryClient.invalidateQueries({ queryKey: ['own-profile'] });
+    },
+    onError: (err) => toast.error(err instanceof ApiRequestError ? err.message : 'Could not save the designation.')
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['own-profile'],
@@ -145,7 +165,7 @@ export function ProfilePage() {
           <p className="mt-1 font-display text-lg">{p.counsellor_name || p.counsellor_call_sign}</p>
           <p className="text-[12.5px] text-muted-foreground">
             {p.counsellor_designation
-              ? DESIGNATION_LABELS[p.counsellor_designation]
+              ? designationLabel(p.counsellor_designation)
               : ''}
             {p.counsellor_designation && p.counsellor_dept ? ' · ' : ''}
             {p.counsellor_dept || ''}
@@ -232,11 +252,29 @@ export function ProfilePage() {
               </div>
               <div>
                 <label htmlFor="profile-designation" className="label">Designation</label>
-                <Input
-                  id="profile-designation"
-                  value={p?.designation ? DESIGNATION_LABELS[p.designation] : '—'}
-                  disabled
-                />
+                <div className="flex gap-2">
+                  <Input
+                    id="profile-designation"
+                    list="designation-options"
+                    value={designationDraft ?? designationLabel(p?.designation) ?? ''}
+                    onChange={(e) => setDesignationDraft(e.target.value)}
+                    placeholder="Pick or type your designation"
+                  />
+                  <datalist id="designation-options">
+                    {(designationOptionsData?.data || []).map((d) => (
+                      <option key={d} value={designationLabel(d)} />
+                    ))}
+                  </datalist>
+                  {designationDraft !== null && designationDraft.trim() !== designationLabel(p?.designation) && (
+                    <Button
+                      size="sm"
+                      disabled={designationSave.isPending || designationDraft.trim().length < 2}
+                      onClick={() => designationSave.mutate(designationDraft.trim())}
+                    >
+                      {designationSave.isPending ? 'Saving…' : 'Save'}
+                    </Button>
+                  )}
+                </div>
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="profile-callsign" className="label">Call sign shown to students</label>

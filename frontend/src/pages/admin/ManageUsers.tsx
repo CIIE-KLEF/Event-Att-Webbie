@@ -9,8 +9,8 @@ import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { SkeletonList } from '../../components/common/Skeleton';
 import { Badge } from '../../components/ui/badge';
-import type { FacultyDesignation, Profile, UserRole, UserStatus } from '@shared/types';
-import { DESIGNATION_LABELS, FACULTY_DESIGNATIONS } from '@shared/types';
+import type { Profile, UserRole, UserStatus } from '@shared/types';
+import { designationLabel } from '@shared/types';
 
 interface UserItem extends Profile {
   status: UserStatus;
@@ -25,16 +25,11 @@ interface FacultyLite {
   email: string | null;
 }
 
-const DESIGNATIONS: Array<{ value: FacultyDesignation; label: string }> = FACULTY_DESIGNATIONS.map((value) => ({
-  value,
-  label: DESIGNATION_LABELS[value]
-}));
-
 const emptyEdit = {
   name: '',
   email: '',
   role: 'student' as UserRole,
-  designation: '' as FacultyDesignation | '',
+  designation: '',
   isCounsellor: false,
   dept: '',
   phone: '',
@@ -52,6 +47,13 @@ export function ManageUsers() {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<UserItem | null>(null);
   const [form, setForm] = useState(emptyEdit);
+
+  // Saved designations (predefined and custom) for suggestions. Typed text is also accepted.
+  const { data: designationData } = useQuery({
+    queryKey: ['designations'],
+    queryFn: () => request<{ data: string[] }>('/api/profile/designations')
+  });
+  const designationOptions = designationData?.data || [];
 
   const { data: counsellorData } = useQuery({
     queryKey: ['counsellors'],
@@ -80,7 +82,7 @@ export function ManageUsers() {
       email: string;
       name: string;
       dept: string;
-      designation: FacultyDesignation;
+      designation: string;
       isCounsellor?: boolean;
       empId?: string;
       phone?: string;
@@ -134,7 +136,7 @@ export function ManageUsers() {
   const [newEmpId, setNewEmpId] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newCallSign, setNewCallSign] = useState('');
-  const [newDesignation, setNewDesignation] = useState<FacultyDesignation>('assistant_professor');
+  const [newDesignation, setNewDesignation] = useState('assistant_professor');
   const [newIsCounsellor, setNewIsCounsellor] = useState(false);
   const [credentials, setCredentials] = useState<{
     email: string;
@@ -258,6 +260,11 @@ export function ManageUsers() {
   return (
     <div className="space-y-6">
       <header className="border-b border-line pb-5">
+        <datalist id="designation-options">
+          {designationOptions.map((d) => (
+            <option key={d} value={designationLabel(d)} />
+          ))}
+        </datalist>
         <h1 className="page-title">People</h1>
         <p className="page-sub">Students and faculty. Click Edit to change anything about an account.</p>
         <div className="mt-4 flex flex-wrap gap-2">
@@ -300,16 +307,7 @@ export function ManageUsers() {
             </div>
             <div>
               <label htmlFor="faculty-designation" className="label">Designation</label>
-              <select
-                id="faculty-designation"
-                value={newDesignation}
-                onChange={(e) => setNewDesignation(e.target.value as FacultyDesignation)}
-                className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
-              >
-                {DESIGNATIONS.map((d) => (
-                  <option key={d.value} value={d.value}>{d.label}</option>
-                ))}
-              </select>
+              <Input id="faculty-designation" list="designation-options" value={newDesignation} onChange={(e) => setNewDesignation(e.target.value)} placeholder="Pick or type a designation" />
             </div>
             <div>
               <label htmlFor="faculty-callsign" className="label">Call sign shown to students</label>
@@ -403,7 +401,7 @@ export function ManageUsers() {
                     <p className="text-xs text-muted-foreground">
                       {user.email || 'no email'} · {user.dept} ·                       {user.role}
                       {user.designation
-                        ? ` · ${DESIGNATION_LABELS[user.designation]}`
+                        ? ` · ${designationLabel(user.designation)}`
                         : ''}
                       {user.is_counsellor ? ' · Counsellor' : ''}
                       {user.student_id ? ` · ID ${user.student_id}` : ''}
@@ -503,18 +501,7 @@ export function ManageUsers() {
               </div>
               <div>
                 <label htmlFor="edit-designation" className="label">Designation</label>
-                <select
-                  id="edit-designation"
-                  value={form.designation}
-                  onChange={(e) => setForm({ ...form, designation: e.target.value as FacultyDesignation | '' })}
-                  className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
-                  disabled={form.role === 'student'}
-                >
-                  <option value="">None</option>
-                  {DESIGNATIONS.map((d) => (
-                    <option key={d.value} value={d.value}>{d.label}</option>
-                  ))}
-                </select>
+                <Input id="edit-designation" list="designation-options" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder="Pick or type a designation" disabled={form.role === 'student'} />
               </div>
               <label className="flex items-center gap-2 pb-2 text-[13px]">
                 <input
