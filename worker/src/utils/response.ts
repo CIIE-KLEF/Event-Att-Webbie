@@ -43,17 +43,19 @@ export function isVersionMismatch(err: unknown): boolean {
 }
 
 export function mapSupabaseError(err: unknown): { status: number; code: string; message: string } {
-  if (err instanceof Error) {
-    if (err.message.includes('VERSION_MISMATCH')) {
-      return { status: 409, code: 'VERSION_CONFLICT', message: 'This request was modified by someone else. Please refresh and try again.' };
-    }
-    if (err.message.includes('NOT_FOUND')) {
-      return { status: 404, code: 'NOT_FOUND', message: 'The requested item does not exist.' };
-    }
-    if (err.message.includes('unique')) {
-      return { status: 409, code: 'DUPLICATE', message: 'This action was already recorded.' };
-    }
-    return { status: 500, code: 'INTERNAL', message: 'Something went wrong. Please try again.' };
+  // Supabase errors are plain objects, not Error instances, so read .message from either.
+  const msg = (err as { message?: string } | null)?.message ?? '';
+  if (msg.includes('VERSION_MISMATCH')) {
+    return { status: 409, code: 'VERSION_CONFLICT', message: 'This request was modified by someone else. Please refresh and try again.' };
+  }
+  if (msg.includes('DECISION_FINAL')) {
+    return { status: 409, code: 'DECISION_FINAL', message: 'This decision is final and cannot be changed.' };
+  }
+  if (msg.includes('NOT_FOUND')) {
+    return { status: 404, code: 'NOT_FOUND', message: 'The requested item does not exist.' };
+  }
+  if (msg.includes('unique')) {
+    return { status: 409, code: 'DUPLICATE', message: 'This action was already recorded.' };
   }
   return { status: 500, code: 'INTERNAL', message: 'Something went wrong. Please try again.' };
 }

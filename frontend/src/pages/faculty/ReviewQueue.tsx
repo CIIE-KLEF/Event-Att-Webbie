@@ -100,6 +100,11 @@ export function ReviewQueue() {
 
   const statusOptions: Array<RequestStatus | ''> = ['', 'Pending', 'Partially Approved', 'Proof Pending'];
 
+  const reviewed = detailQuery.data?.request;
+  const finalStatuses = ['Approved', 'Rejected', 'Proof Pending', 'Completed'];
+  const alreadyDecided = (reviewed?.approvals || []).some((a: { approver_id: string }) => a.approver_id === profile?.id);
+  const decisionLocked = !!reviewed && (alreadyDecided || finalStatuses.includes(reviewed.status));
+
   const decideMutation = useMutation({
     mutationFn: async () => {
       if (!activeItem) throw new Error('No active request');
@@ -303,6 +308,11 @@ export function ReviewQueue() {
                 <p className="text-sm text-danger">Could not load the request details.</p>
               )}
 
+              {decisionLocked ? (
+                <p className="border-t border-line pt-3 text-sm text-muted-foreground">
+                  {alreadyDecided ? 'You have already recorded your decision. It is final.' : `This request is ${reviewed?.status}. The decision is final.`}
+                </p>
+              ) : (
               <div className="flex gap-2 border-t border-line pt-3">
                 <Button
                   variant={decision === 'approved' ? 'success' : 'outline'}
@@ -321,6 +331,7 @@ export function ReviewQueue() {
                   Reject
                 </Button>
               </div>
+              )}
 
               <div>
                 <label htmlFor="decision-comment" className="label">
@@ -366,7 +377,7 @@ export function ReviewQueue() {
                 </Button>
                 <Button
                   variant={decision === 'approved' ? 'success' : 'danger'}
-                  disabled={decideMutation.isPending || (decision === 'rejected' && comment.trim().length < 5)}
+                  disabled={decisionLocked || decideMutation.isPending || (decision === 'rejected' && comment.trim().length < 5)}
                   onClick={() => decideMutation.mutate()}
                 >
                   {decideMutation.isPending ? 'Submitting…' : `Confirm ${decision}`}
