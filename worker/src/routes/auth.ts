@@ -29,7 +29,9 @@ const authRateLimiter = rateLimit({ max: 10, windowSeconds: 60 });
 // Typed-text check shown on login, signup and password reset.
 auth.get('/captcha', rateLimit({ max: 30, windowSeconds: 60 }), async (c) => {
   c.header('Cache-Control', 'no-store');
-  return c.json(await createCaptcha(c.env));
+  const { id, svg, saved } = createCaptcha(c.env);
+  c.executionCtx.waitUntil(saved);
+  return c.json({ id, svg });
 });
 
 // ALLOWED_SELF_SIGNUP_DOMAIN may list several domains: "ciie.edu.in,gmail.com".

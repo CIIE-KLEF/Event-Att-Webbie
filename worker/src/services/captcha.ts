@@ -25,11 +25,13 @@ function render(code: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="50" viewBox="0 0 160 50"><rect width="160" height="50" fill="#f3f4f6"/>${lines}${glyphs}</svg>`;
 }
 
-export async function createCaptcha(env: Env): Promise<{ id: string; svg: string }> {
+// The answer is saved in the background, so the image is returned without waiting for the KV write.
+// The caller must wait on `saved` (executionCtx.waitUntil) before the answer can be checked.
+export function createCaptcha(env: Env): { id: string; svg: string; saved: Promise<unknown> } {
   const id = crypto.randomUUID();
   const code = Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
-  await env.RATE_LIMITS.put(`cap:${id}`, code, { expirationTtl: TTL_SECONDS });
-  return { id, svg: render(code) };
+  const saved = env.RATE_LIMITS.put(`cap:${id}`, code, { expirationTtl: TTL_SECONDS });
+  return { id, svg: render(code), saved };
 }
 
 // shortcut: KV is eventually consistent, so a replayed answer could pass for a few seconds in another location. Upgrade to a Durable Object for strict single use.

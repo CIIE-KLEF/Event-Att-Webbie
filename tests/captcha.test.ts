@@ -16,7 +16,8 @@ function fakeEnv() {
 describe('typed captcha', () => {
   it('accepts the right text once, in any case, and refuses reuse', async () => {
     const { env, store } = fakeEnv();
-    const { id, svg } = await createCaptcha(env);
+    const { id, svg, saved } = createCaptcha(env);
+    await saved;
     expect(svg).toMatch(/^<svg/);
     const code = store.get(`cap:${id}`)!;
     expect(await verifyCaptcha(env, id, code.toLowerCase() + ' ')).toBe(true);
@@ -25,7 +26,8 @@ describe('typed captcha', () => {
 
   it('refuses a wrong answer and uses up the challenge', async () => {
     const { env, store } = fakeEnv();
-    const { id } = await createCaptcha(env);
+    const { id, saved } = createCaptcha(env);
+    await saved;
     const code = store.get(`cap:${id}`)!;
     expect(await verifyCaptcha(env, id, 'ZZZZZ')).toBe(false);
     expect(await verifyCaptcha(env, id, code)).toBe(false);
