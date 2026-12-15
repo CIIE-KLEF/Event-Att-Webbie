@@ -5,6 +5,7 @@ import { request, ApiRequestError } from '../lib/api';
 import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { PasswordInput } from '../components/ui/password-input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { SkeletonList } from '../components/common/Skeleton';
 import type { Profile } from '@shared/types';
@@ -316,9 +317,8 @@ export function ProfilePage() {
           <CardContent className="space-y-3">
             <div className="max-w-sm">
               <label htmlFor="mfa-password" className="label">Confirm your password</label>
-              <Input
+              <PasswordInput
                 id="mfa-password"
-                type="password"
                 autoComplete="current-password"
                 value={mfaPassword}
                 onChange={(e) => setMfaPassword(e.target.value)}

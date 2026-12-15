@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { phoneField, yearField } from '@cii/shared';
 import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { PasswordInput } from '../components/ui/password-input';
+import { Captcha, type CaptchaHandle } from '../components/common/Captcha';
 import { AuthShell } from '../components/layout/AuthShell';
 import { request, ApiRequestError } from '../lib/api';
 
@@ -25,6 +27,7 @@ export function SignupPage() {
 
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
+  const captcha = useRef<CaptchaHandle>(null);
 
   const {
     register,
@@ -40,13 +43,14 @@ export function SignupPage() {
     try {
       await request('/api/auth/signup', {
         method: 'POST',
-        body: JSON.stringify(values)
+        body: JSON.stringify({ ...values, ...captcha.current?.answer() })
       });
       toast.success('Account created. Sign in to continue.');
       navigate('/login');
     } catch (err) {
       const message = err instanceof ApiRequestError ? err.message : 'Could not create your account.';
       toast.error(message);
+      captcha.current?.refresh();
     } finally {
       setSubmitting(false);
     }
@@ -77,7 +81,7 @@ export function SignupPage() {
           </div>
           <div>
             <label htmlFor="signup-password" className="label">Password</label>
-            <Input id="signup-password" type="password" autoComplete="new-password" {...register('password')} aria-invalid={!!errors.password} />
+            <PasswordInput id="signup-password" autoComplete="new-password" {...register('password')} aria-invalid={!!errors.password} />
             {errors.password && <p className="field-error">{errors.password.message}</p>}
           </div>
           <div>
@@ -102,6 +106,7 @@ export function SignupPage() {
           </div>
         </div>
 
+      <Captcha ref={captcha} />
       <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? 'Creating account…' : 'Create account'}
         </Button>

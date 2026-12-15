@@ -49,13 +49,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function login(email: string, password: string): Promise<LoginResult> {
+  async function login(
+    email: string,
+    password: string,
+    captcha: { captchaId: string; captchaAnswer: string }
+  ): Promise<LoginResult> {
     signingIn.current = true;
     try {
       // One password check: the Worker verifies it and returns the session tokens.
       const result = await request<LoginResult>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email, password, ...captcha })
       });
 
       sessionStorage.removeItem('mfaToken');

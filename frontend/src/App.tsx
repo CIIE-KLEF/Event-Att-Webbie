@@ -4,29 +4,32 @@ import { motion } from 'framer-motion';
 import { useAuth } from './hooks/useAuth';
 import { AppShell } from './components/layout/AppShell';
 import { Skeleton } from './components/common/Skeleton';
-import { LoginPage } from './pages/Login';
-import { SignupPage } from './pages/Signup';
-import { ProfilePage } from './pages/Profile';
-import { ForgotPasswordPage } from './pages/ResetPassword';
-import { ErrorPage } from './pages/ErrorPage';
-import { StudentDashboard } from './pages/student/Dashboard';
-import { NewEventRequest } from './pages/student/NewEventRequest';
-import { NewMedicalLeave } from './pages/student/NewMedicalLeave';
-import { RequestDetailPage } from './pages/student/RequestDetail';
-import { HistoryPage } from './pages/student/History';
-import { ReviewQueue } from './pages/faculty/ReviewQueue';
-import { MyDecisions } from './pages/faculty/MyDecisions';
-import { ManageUsers } from './pages/admin/ManageUsers';
-import { AllRequests } from './pages/admin/AllRequests';
-import { ImportStudents } from './pages/admin/ImportStudents';
-import { ApprovalSetup } from './pages/admin/ApprovalSetup';
-import { MfaChallengePage } from './pages/MfaChallenge';
-import { PasswordSetupPage } from './pages/onboarding/PasswordSetup';
-import { MfaSetupPage } from './pages/onboarding/MfaSetup';
-import { MyStudents } from './pages/faculty/MyStudents';
 
-// Lazy-load audit log to keep initial bundle small
-const LazyAuditLog = lazy(() => import('./pages/admin/AuditLog').then((m) => ({ default: m.AuditLog })));
+// Pages load on first visit, so the login page downloads only what it needs.
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })));
+
+const LoginPage = page(() => import('./pages/Login'), 'LoginPage');
+const SignupPage = page(() => import('./pages/Signup'), 'SignupPage');
+const ProfilePage = page(() => import('./pages/Profile'), 'ProfilePage');
+const ForgotPasswordPage = page(() => import('./pages/ResetPassword'), 'ForgotPasswordPage');
+const ErrorPage = page(() => import('./pages/ErrorPage'), 'ErrorPage');
+const StudentDashboard = page(() => import('./pages/student/Dashboard'), 'StudentDashboard');
+const NewEventRequest = page(() => import('./pages/student/NewEventRequest'), 'NewEventRequest');
+const NewMedicalLeave = page(() => import('./pages/student/NewMedicalLeave'), 'NewMedicalLeave');
+const RequestDetailPage = page(() => import('./pages/student/RequestDetail'), 'RequestDetailPage');
+const HistoryPage = page(() => import('./pages/student/History'), 'HistoryPage');
+const ReviewQueue = page(() => import('./pages/faculty/ReviewQueue'), 'ReviewQueue');
+const MyDecisions = page(() => import('./pages/faculty/MyDecisions'), 'MyDecisions');
+const MyStudents = page(() => import('./pages/faculty/MyStudents'), 'MyStudents');
+const ManageUsers = page(() => import('./pages/admin/ManageUsers'), 'ManageUsers');
+const AllRequests = page(() => import('./pages/admin/AllRequests'), 'AllRequests');
+const ImportStudents = page(() => import('./pages/admin/ImportStudents'), 'ImportStudents');
+const ApprovalSetup = page(() => import('./pages/admin/ApprovalSetup'), 'ApprovalSetup');
+const AuditLog = page(() => import('./pages/admin/AuditLog'), 'AuditLog');
+const MfaChallengePage = page(() => import('./pages/MfaChallenge'), 'MfaChallengePage');
+const PasswordSetupPage = page(() => import('./pages/onboarding/PasswordSetup'), 'PasswordSetupPage');
+const MfaSetupPage = page(() => import('./pages/onboarding/MfaSetup'), 'MfaSetupPage');
 
 function PageWrapper({ children }: { children: React.ReactNode }) {
   return (
@@ -159,7 +162,7 @@ export default function App() {
         >
           <Route path="/admin/users" element={<PageWrapper><ManageUsers /></PageWrapper>} />
           <Route path="/admin/requests" element={<PageWrapper><AllRequests /></PageWrapper>} />
-          <Route path="/admin/audit" element={<PageWrapper><LazyAuditLog /></PageWrapper>} />
+          <Route path="/admin/audit" element={<PageWrapper><AuditLog /></PageWrapper>} />
           <Route path="/admin/import" element={<PageWrapper><ImportStudents /></PageWrapper>} />
           <Route path="/admin/settings" element={<PageWrapper><ApprovalSetup /></PageWrapper>} />
           <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />

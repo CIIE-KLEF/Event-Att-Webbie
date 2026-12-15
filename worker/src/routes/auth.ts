@@ -4,6 +4,7 @@ import { LoginSchema, PasswordResetRequestSchema, StudentRegisterSchema, Passwor
 import { getSupabase, createAuthClient } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
+import { createCaptcha, verifyCaptcha } from '../services/captcha';
 import { errorResponse, requestId } from '../utils/response';
 import {
   requireAuth,
@@ -25,6 +26,12 @@ const auth = new Hono<{ Bindings: Env }>();
 
 const authRateLimiter = rateLimit({ max: 10, windowSeconds: 60 });
 
+// Typed-text check shown on login, signup and password reset.
+auth.get('/captcha', rateLimit({ max: 30, windowSeconds: 60 }), async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(await createCaptcha(c.env));
+});
+
 // ALLOWED_SELF_SIGNUP_DOMAIN may list several domains: "ciie.edu.in,gmail.com".
 function emailAllowed(env: Env, email: string): boolean {
   const allowed = (env.ALLOWED_SELF_SIGNUP_DOMAIN || '')
@@ -38,11 +45,14 @@ function emailAllowed(env: Env, email: string): boolean {
 
 auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) => {
   const body = c.req.valid('json');
+  if (!(await verifyCaptcha(c.env, body.captchaId, body.captchaAnswer))) {
+    return errorResponse(c, 400, 'CAPTCHA_FAILED', 'The characters did not match. Try again with the new image.');
+  }
   const ip = c.req.header('CF-Connecting-IP') || 'unknown';
 
   const lock = await checkLoginLock(c.env, body.email, ip);
   if (lock.locked) {
-    return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again in 15 minutes.');
+    return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again in 5 minutes.');
   }
 
 
@@ -126,7 +136,7 @@ auth.post('/mfa/challenge', authRateLimiter, zValidator('json', MfaChallengeSche
   const ip = c.req.header('CF-Connecting-IP') || 'unknown';
   const mfaLock = await checkLoginLock(c.env, `mfa:${payload.sub}`, ip);
   if (mfaLock.locked) {
-    return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many wrong codes. Try again in 15 minutes.');
+    return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many wrong codes. Try again in 5 minutes.');
   }
 
   const supabase = getSupabase(c.env);
@@ -196,6 +206,9 @@ auth.post('/refresh', async (c) => {
 
 auth.post('/reset-password', authRateLimiter, zValidator('json', PasswordResetRequestSchema), async (c) => {
   const body = c.req.valid('json');
+  if (!(await verifyCaptcha(c.env, body.captchaId, body.captchaAnswer))) {
+    return errorResponse(c, 400, 'CAPTCHA_FAILED', 'The characters did not match. Try again with the new image.');
+  }
   // Intentionally does not reveal whether the account exists
   const supabase = getSupabase(c.env);
   const appUrl = c.env.APP_URL || (c.env.CORS_ALLOWED_ORIGINS || '').split(',')[0] || new URL(c.req.url).origin;
@@ -226,6 +239,9 @@ auth.post('/signup', authRateLimiter, zValidator('json', StudentRegisterSchema),
 
   if (!emailAllowed(c.env, body.email)) {
     return errorResponse(c, 403, 'DOMAIN_NOT_ALLOWED', 'Registration is restricted to your institutional email domain.');
+  }
+  if (!(await verifyCaptcha(c.env, body.captchaId, body.captchaAnswer))) {
+    return errorResponse(c, 400, 'CAPTCHA_FAILED', 'The characters did not match. Try again with the new image.');
   }
 
   const supabase = getSupabase(c.env);

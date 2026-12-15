@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -7,7 +7,8 @@ import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { AuthShell } from '../components/layout/AuthShell';
-import { request } from '../lib/api';
+import { request, ApiRequestError } from '../lib/api';
+import { Captcha, type CaptchaHandle } from '../components/common/Captcha';
 
 const emailSchema = z.object({
   email: z.string().email('Please enter a valid email address')
@@ -16,6 +17,7 @@ type EmailInput = z.infer<typeof emailSchema>;
 
 export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
+  const captcha = useRef<CaptchaHandle>(null);
   const {
     register,
     handleSubmit,
@@ -28,11 +30,16 @@ export function ForgotPasswordPage() {
     try {
       await request('/api/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ email: values.email })
+        body: JSON.stringify({ email: values.email, ...captcha.current?.answer() })
       });
       setSent(true);
       toast.success('If the account exists, a reset email has been sent.');
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === 'CAPTCHA_FAILED') {
+        toast.error(err.message);
+        captcha.current?.refresh();
+        return;
+      }
       setSent(true);
       toast.info('If the account exists, a reset email has been sent.');
     }
@@ -79,6 +86,7 @@ export function ForgotPasswordPage() {
             />
             {errors.email && <p className="field-error">{errors.email.message}</p>}
           </div>
+          <Captcha ref={captcha} />
           <Button type="submit" size="lg" className="w-full">
             Send reset link
           </Button>

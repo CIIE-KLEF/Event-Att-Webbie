@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { PasswordInput } from '../components/ui/password-input';
+import { Captcha, type CaptchaHandle } from '../components/common/Captcha';
 import { AuthShell } from '../components/layout/AuthShell';
 import { ApiRequestError } from '../lib/api';
 
@@ -21,6 +23,7 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   const [submitting, setSubmitting] = useState(false);
+  const captcha = useRef<CaptchaHandle>(null);
 
   const {
     register,
@@ -34,7 +37,7 @@ export function LoginPage() {
   const onSubmit = handleSubmit(async (values) => {
     setSubmitting(true);
     try {
-      const result = await login(values.email, values.password);
+      const result = await login(values.email, values.password, captcha.current?.answer() ?? { captchaId: "", captchaAnswer: "" });
 
       if (result.onboardingRequired === 'password') {
         toast.info('Create a permanent password to continue.');
@@ -61,6 +64,7 @@ export function LoginPage() {
             ? err.message
             : 'Login failed. Please check your credentials.';
       toast.error(message);
+      captcha.current?.refresh();
     } finally {
       setSubmitting(false);
     }
@@ -97,9 +101,8 @@ export function LoginPage() {
           <label htmlFor="password" className="label">
             Password
           </label>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             autoComplete="current-password"
             placeholder="Enter your password"
             {...register('password')}
@@ -108,6 +111,7 @@ export function LoginPage() {
           {errors.password && <p className="field-error">{errors.password.message}</p>}
         </div>
 
+        <Captcha ref={captcha} />
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? 'Signing in…' : 'Sign in'}
         </Button>

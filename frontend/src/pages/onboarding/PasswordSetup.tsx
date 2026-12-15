@@ -6,7 +6,7 @@ import { request, ApiRequestError } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
+import { PasswordInput } from '../../components/ui/password-input';
 import { AuthShell } from '../../components/layout/AuthShell';
 
 const rules = [
@@ -85,9 +85,8 @@ export function PasswordSetupPage() {
       <form onSubmit={submit} className="mt-7 space-y-4" noValidate>
         <div>
           <label htmlFor="new-password" className="label">New password</label>
-          <Input
+          <PasswordInput
             id="new-password"
-            type="password"
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -95,9 +94,8 @@ export function PasswordSetupPage() {
         </div>
         <div>
           <label htmlFor="confirm-password" className="label">Confirm new password</label>
-          <Input
+          <PasswordInput
             id="confirm-password"
-            type="password"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

@@ -39,13 +39,17 @@ export type TeamMemberInput = z.infer<typeof teamMemberSchema>;
 // Login Schema
 export const LoginSchema = z.object({
   email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase(),
-  password: z.string().min(8, 'Password must be at least 8 characters')
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+  captchaId: z.string().min(1).max(64),
+  captchaAnswer: z.string().trim().min(1).max(10)
 });
 export type LoginInput = z.infer<typeof LoginSchema>;
 
 // Password Reset Request Schema
 export const PasswordResetRequestSchema = z.object({
-  email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase()
+  email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase(),
+  captchaId: z.string().min(1).max(64),
+  captchaAnswer: z.string().trim().min(1).max(10)
 });
 export type PasswordResetRequestInput = z.infer<typeof PasswordResetRequestSchema>;
 
@@ -91,6 +95,8 @@ export type MfaChallengeInput = z.infer<typeof MfaChallengeSchema>;
 export const StudentRegisterSchema = z.object({
   email: z.string().email('Valid institutional email required').trim().toLowerCase(),
   password: z.string().min(8, 'Password must be at least 8 characters'),
+  captchaId: z.string().min(1).max(64),
+  captchaAnswer: z.string().trim().min(1).max(10),
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
   dept: z.string().min(2, 'Branch is required').max(80),
   studentId: z.string().trim().min(1, 'Student ID is required').max(50),

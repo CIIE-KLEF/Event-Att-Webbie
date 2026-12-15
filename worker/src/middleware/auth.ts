@@ -22,7 +22,7 @@ declare module 'hono' {
 // Failed-login counters live in KV, shared by every Worker instance. An
 // in-memory Map resets per isolate, so attackers could bypass it.
 // shortcut: KV is eventually consistent, so a burst can slip a few tries past. Upgrade to a Durable Object for strict counting.
-const LOCK_WINDOW_SECONDS = 15 * 60;
+const LOCK_WINDOW_SECONDS = 5 * 60;
 const MAX_FAILS_PER_EMAIL = 10;
 const MAX_FAILS_PER_IP = 30;
 

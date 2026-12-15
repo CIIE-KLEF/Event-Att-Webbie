@@ -18,7 +18,11 @@ export interface LoginResult {
 export interface AuthState {
   profile: Profile | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<LoginResult>;
+  login: (
+    email: string,
+    password: string,
+    captcha: { captchaId: string; captchaAnswer: string }
+  ) => Promise<LoginResult>;
   logout: () => Promise<void>;
   setProfile: (profile: Profile | null) => void;
 }
