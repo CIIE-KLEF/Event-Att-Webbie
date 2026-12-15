@@ -37,6 +37,11 @@ const teamMemberSchema = z.object({
 export type TeamMemberInput = z.infer<typeof teamMemberSchema>;
 
 // Login Schema
+// Lets the login page ask for an authenticator code before the password is sent.
+export const EmailCheckSchema = z.object({
+  email: z.string().email().trim().toLowerCase()
+});
+
 export const LoginSchema = z.object({
   email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase(),
   password: z.string().min(8, 'Password must be at least 8 characters'),

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { LoginSchema, PasswordResetRequestSchema, StudentRegisterSchema, PasswordUpdateSchema, MfaChallengeSchema } from '@cii/shared';
+import { EmailCheckSchema, LoginSchema, PasswordResetRequestSchema, StudentRegisterSchema, PasswordUpdateSchema, MfaChallengeSchema } from '@cii/shared';
 import { getSupabase, createAuthClient } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
@@ -27,6 +27,13 @@ const auth = new Hono<{ Bindings: Env }>();
 const authRateLimiter = rateLimit({ max: 10, windowSeconds: 60 });
 
 // Typed-text check shown on login, signup and password reset.
+// Only tells the login page whether to ask for an authenticator code. Login still requires the code.
+auth.post('/mfa-required', authRateLimiter, zValidator('json', EmailCheckSchema), async (c) => {
+  const { email } = c.req.valid('json');
+  const { data } = await getSupabase(c.env).from('profiles').select('role, mfa_enabled').eq('email', email).maybeSingle();
+  return c.json({ mfaRequired: data?.role === 'faculty' && data.mfa_enabled === true });
+});
+
 auth.get('/captcha', rateLimit({ max: 30, windowSeconds: 60 }), async (c) => {
   c.header('Cache-Control', 'no-store');
   const { id, svg, saved } = createCaptcha(c.env);

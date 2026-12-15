@@ -9,6 +9,15 @@ kv_namespaces = [
   { binding = "RATE_LIMITS", id = "c367fb6ed73a4e8aa47f4397c49dde7c" }
 ]
 
+# Strictly counted request limits (one Durable Object per route and IP).
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
+
 # Private document storage.
 [[r2_buckets]]
 binding = "R2_BUCKET"

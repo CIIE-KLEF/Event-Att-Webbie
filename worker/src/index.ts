@@ -15,6 +15,8 @@ import { requireAuth, requireOnboarding } from './middleware/auth';
 import { getSupabase } from './services/db';
 import type { Env } from './config';
 
+export { RateLimiter } from './services/rateLimiter';
+
 const app = new Hono<{ Bindings: Env }>();
 
 // Only the portal origins may call the API from a browser.

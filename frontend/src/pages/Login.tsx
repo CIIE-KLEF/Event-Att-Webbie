@@ -10,7 +10,7 @@ import { Input } from '../components/ui/input';
 import { PasswordInput } from '../components/ui/password-input';
 import { Captcha, type CaptchaHandle } from '../components/common/Captcha';
 import { AuthShell } from '../components/layout/AuthShell';
-import { ApiRequestError } from '../lib/api';
+import { ApiRequestError, request } from '../lib/api';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid institutional email address'),
@@ -24,6 +24,22 @@ export function LoginPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const captcha = useRef<CaptchaHandle>(null);
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState('');
+
+  // Asks the server once the email is typed. Only decides whether to show the code box.
+  async function checkMfa(email: string) {
+    if (!z.string().email().safeParse(email).success) return setNeedsCode(false);
+    try {
+      const r = await request<{ mfaRequired: boolean }>('/api/auth/mfa-required', {
+        method: 'POST',
+        body: JSON.stringify({ email })
+      });
+      setNeedsCode(r.mfaRequired);
+    } catch {
+      setNeedsCode(false);
+    }
+  }
 
   const {
     register,
@@ -35,9 +51,25 @@ export function LoginPage() {
   });
 
   const onSubmit = handleSubmit(async (values) => {
+    if (needsCode && code.trim().length < 6) {
+      toast.error('Enter the code from your authenticator app, or a recovery code.');
+      return;
+    }
     setSubmitting(true);
     try {
       const result = await login(values.email, values.password, captcha.current?.answer() ?? { captchaId: "", captchaAnswer: "" });
+
+      // Code box shown: finish the second factor here. Otherwise the /mfa page still handles it.
+      if (result.mfaRequired && needsCode && result.mfaTicket) {
+        const ok = await request<{ mfaToken: string }>('/api/auth/mfa/challenge', {
+          method: 'POST',
+          body: JSON.stringify({ ticket: result.mfaTicket, code: code.trim() })
+        });
+        sessionStorage.setItem('mfaToken', ok.mfaToken);
+        sessionStorage.removeItem('mfaTicket');
+        window.location.href = '/dashboard';
+        return;
+      }
 
       if (result.onboardingRequired === 'password') {
         toast.info('Create a permanent password to continue.');
@@ -91,7 +123,7 @@ export function LoginPage() {
             type="email"
             autoComplete="email"
             placeholder="you@ciie.edu.in"
-            {...register('email')}
+            {...register('email', { onBlur: (e) => checkMfa(e.target.value) })}
             aria-invalid={!!errors.email}
           />
           {errors.email && <p className="field-error">{errors.email.message}</p>}
@@ -112,6 +144,18 @@ export function LoginPage() {
         </div>
 
         <Captcha ref={captcha} />
+        {needsCode && (
+          <div>
+            <label htmlFor="login-mfa-code" className="label">Authenticator code</label>
+            <Input
+              id="login-mfa-code"
+              autoComplete="one-time-code"
+              placeholder="123456 or a recovery code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </div>
+        )}
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? 'Signing in…' : 'Sign in'}
         </Button>

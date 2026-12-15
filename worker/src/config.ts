@@ -29,6 +29,7 @@ export interface Env {
   // Bindings
   R2_BUCKET?: R2Bucket;
   RATE_LIMITS: KVNamespace;
+  RATE_LIMITER: DurableObjectNamespace;
 }
 
 // The live approval order is read from the approval_steps table, which an
