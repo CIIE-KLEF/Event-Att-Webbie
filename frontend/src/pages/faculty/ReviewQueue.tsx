@@ -58,9 +58,6 @@ export function ReviewQueue() {
     return (steps || []).find((s) => s.faculty_id === profile?.id);
   };
 
-  const eventStep = myStep('event');
-  const medicalStep = myStep('medical');
-
   const detailQuery = useQuery({
     queryKey: ['review-detail', activeItem?.request_type, activeItem?.id],
     queryFn: () => request<DetailData>(`/api/requests/${activeItem?.request_type}/${activeItem?.id}`),
@@ -77,33 +74,29 @@ export function ReviewQueue() {
       const res = await request<{ data: QueueItem[]; nextCursor: string | null; hasMore: boolean }>(
         `/api/requests${qs.toString() ? `?${qs}` : ''}`
       );
-      return {
-        ...res,
-        data: res.data.filter(
-          (item) =>
-            (item.request_type === 'event' && !!eventStep) ||
-            (item.request_type === 'medical' && !!medicalStep)
-        )
-      };
+      return res; // the server already limits each faculty member to the requests they may see
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => (last.hasMore ? last.nextCursor : undefined)
   });
 
-  const allItems = useMemo(
-    () =>
-      (data?.pages || [])
-        .flatMap((p) => p.data)
-        .filter((item) => item.status !== 'Completed' && item.status !== 'Rejected'),
-    [data]
-  );
+  const allItems = useMemo(() => (data?.pages || []).flatMap((p) => p.data), [data]);
 
-  const statusOptions: Array<RequestStatus | ''> = ['', 'Pending', 'Partially Approved', 'Proof Pending'];
+  const statusOptions: Array<RequestStatus | ''> = [
+    '',
+    'Pending',
+    'Partially Approved',
+    'Approved',
+    'Rejected',
+    'Proof Pending',
+    'Completed'
+  ];
 
   const reviewed = detailQuery.data?.request;
   const finalStatuses = ['Approved', 'Rejected', 'Proof Pending', 'Completed'];
   const alreadyDecided = (reviewed?.approvals || []).some((a: { approver_id: string }) => a.approver_id === profile?.id);
-  const decisionLocked = !!reviewed && (alreadyDecided || finalStatuses.includes(reviewed.status));
+  const canDecide = !!activeItem && !!myStep(activeItem.request_type);
+  const decisionLocked = !canDecide || (!!reviewed && (alreadyDecided || finalStatuses.includes(reviewed.status)));
 
   const decideMutation = useMutation({
     mutationFn: async () => {
@@ -158,7 +151,7 @@ export function ReviewQueue() {
         <div>
           <h1 className="page-title">Faculty dashboard</h1>
           <p className="page-sub">
-            Requests waiting for your decision.
+            Every request you can see, whatever its status. Open one to view it or decide.
             {activeStep ? ` You are shown to students as “${activeStep.shown_name}”.` : ''}
           </p>
         </div>
@@ -170,7 +163,7 @@ export function ReviewQueue() {
         >
           {statusOptions.map((opt) => (
             <option key={opt || 'all'} value={opt}>
-              {opt || 'All active'}
+              {opt || 'All statuses'}
             </option>
           ))}
         </select>
@@ -198,7 +191,7 @@ export function ReviewQueue() {
       ) : allItems.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            No pending requests for your review.
+            No requests match this filter.
           </CardContent>
         </Card>
       ) : (
@@ -209,7 +202,11 @@ export function ReviewQueue() {
               const title = item.request_type === 'event' ? item.event_name : item.reason;
               return (
                 <li key={`${item.request_type}-${item.id}`}>
-                  <div className="px-5 py-4">
+                  <button
+                    type="button"
+                    onClick={() => setActiveItem(item)}
+                    className="block w-full px-5 py-4 text-left transition-colors hover:bg-muted/40"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{title}</p>
@@ -222,15 +219,7 @@ export function ReviewQueue() {
                         <span aria-hidden="true">{icon}</span> {label}
                       </Badge>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-3"
-                      onClick={() => setActiveItem(item)}
-                    >
-                      Review & decide
-                    </Button>
-                  </div>
+                  </button>
                 </li>
               );
             })}
@@ -334,7 +323,11 @@ export function ReviewQueue() {
 
               {decisionLocked ? (
                 <p className="border-t border-line pt-3 text-sm text-muted-foreground">
-                  {alreadyDecided ? 'You have already recorded your decision. It is final.' : `This request is ${reviewed?.status}. The decision is final.`}
+                  {alreadyDecided
+                    ? 'You have already recorded your decision. It is final.'
+                    : !canDecide
+                      ? 'You can view this request. Only its approvers can decide it.'
+                      : `This request is ${reviewed?.status}. The decision is final.`}
                 </p>
               ) : (
               <div className="flex gap-2 border-t border-line pt-3">
