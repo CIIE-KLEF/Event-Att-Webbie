@@ -18,7 +18,7 @@ export interface LoginResult {
 export interface AuthState {
   profile: Profile | null;
   loading: boolean;
-  login: (email: string, password: string, turnstileToken?: string) => Promise<LoginResult>;
+  login: (email: string, password: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
   setProfile: (profile: Profile | null) => void;
 }

@@ -39,15 +39,13 @@ export type TeamMemberInput = z.infer<typeof teamMemberSchema>;
 // Login Schema
 export const LoginSchema = z.object({
   email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-  turnstileToken: z.string().optional()
+  password: z.string().min(8, 'Password must be at least 8 characters')
 });
 export type LoginInput = z.infer<typeof LoginSchema>;
 
 // Password Reset Request Schema
 export const PasswordResetRequestSchema = z.object({
-  email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase(),
-  turnstileToken: z.string().optional()
+  email: z.string().email('Please enter a valid institutional email address').trim().toLowerCase()
 });
 export type PasswordResetRequestInput = z.infer<typeof PasswordResetRequestSchema>;
 
@@ -97,8 +95,7 @@ export const StudentRegisterSchema = z.object({
   dept: z.string().min(2, 'Branch is required').max(80),
   studentId: z.string().trim().min(1, 'Student ID is required').max(50),
   year: yearField,
-  phone: phoneField,
-  turnstileToken: z.string().optional()
+  phone: phoneField
 });
 export type StudentRegisterInput = z.infer<typeof StudentRegisterSchema>;
 

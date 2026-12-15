@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,12 +9,10 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { AuthShell } from '../components/layout/AuthShell';
 import { ApiRequestError } from '../lib/api';
-import { Turnstile, type TurnstileHandle } from '../components/common/Turnstile';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid institutional email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-  turnstileToken: z.string().optional()
+  password: z.string().min(8, 'Password must be at least 8 characters')
 });
 type LoginInput = z.infer<typeof loginSchema>;
 
@@ -23,7 +21,6 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   const [submitting, setSubmitting] = useState(false);
-  const captcha = useRef<TurnstileHandle>(null);
 
   const {
     register,
@@ -37,8 +34,7 @@ export function LoginPage() {
   const onSubmit = handleSubmit(async (values) => {
     setSubmitting(true);
     try {
-      const t = captcha.current?.getToken();
-      const result = await login(values.email, values.password, t);
+      const result = await login(values.email, values.password);
 
       if (result.onboardingRequired === 'password') {
         toast.info('Create a permanent password to continue.');
@@ -65,7 +61,6 @@ export function LoginPage() {
             ? err.message
             : 'Login failed. Please check your credentials.';
       toast.error(message);
-      captcha.current?.reset();
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +108,6 @@ export function LoginPage() {
           {errors.password && <p className="field-error">{errors.password.message}</p>}
         </div>
 
-        <Turnstile ref={captcha} action="login" />
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? 'Signing in…' : 'Sign in'}
         </Button>

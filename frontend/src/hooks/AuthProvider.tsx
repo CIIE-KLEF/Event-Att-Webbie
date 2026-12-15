@@ -49,13 +49,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function login(email: string, password: string, turnstileToken?: string): Promise<LoginResult> {
+  async function login(email: string, password: string): Promise<LoginResult> {
     signingIn.current = true;
     try {
       // One password check: the Worker verifies it and returns the session tokens.
       const result = await request<LoginResult>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password, turnstileToken })
+        body: JSON.stringify({ email, password })
       });
 
       sessionStorage.removeItem('mfaToken');

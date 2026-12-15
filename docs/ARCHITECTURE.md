@@ -12,7 +12,6 @@ flowchart TD
 
     subgraph CDN["Cloudflare Edge Network"]
         Pages["Cloudflare Pages (SPA Hosting)"]
-        Turnstile["Cloudflare Turnstile (Bot Protection)"]
         Worker["Cloudflare Worker (Hono Router)"]
         R2["Cloudflare R2 Bucket (Private, Non-public)"]
     end
@@ -27,7 +26,6 @@ flowchart TD
     end
 
     Browser -- "1. Load Assets" --> Pages
-    Browser -- "2. Verify Token" --> Turnstile
     Browser -- "3. Auth Direct (JWT)" --> SupaAuth
     Browser -- "4. API Requests (Bearer Token, Idempotency-Key)" --> Worker
     

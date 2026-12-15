@@ -13,7 +13,7 @@ and oversee records.
 | API | Cloudflare Workers (Hono router) |
 | Auth & DB | Supabase free project (Auth + PostgreSQL + RLS) |
 | Files | Cloudflare R2 private bucket (10 GB free, no egress) |
-| Bot protection | Cloudflare Turnstile (free) |
+| Bot protection | None. Login attempts are rate-limited and locked after repeated failures |
 | CI/CD | GitHub Actions |
 | Styling | Tailwind CSS, dark/light mode via `prefers-color-scheme` |
 
@@ -108,7 +108,7 @@ npm run dev:frontend
 ### Cloudflare Pages (Frontend)
 1. Push to GitHub
 2. In Cloudflare Pages: connect the repo, build command `npm run build -w @cii/frontend`, output dir `frontend/dist`
-3. Set environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL`, `VITE_TURNSTILE_SITE_KEY`
+3. Set environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL`
 
 ### Cloudflare Worker (API)
 ```bash
@@ -119,7 +119,6 @@ Set secrets:
 ```bash
 npx wrangler secret put SUPABASE_URL
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-npx wrangler secret put TURNSTILE_SECRET_KEY
 # Optional:
 npx wrangler secret put RESEND_API_KEY
 ```

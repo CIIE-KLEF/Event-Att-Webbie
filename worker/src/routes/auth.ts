@@ -25,32 +25,6 @@ const auth = new Hono<{ Bindings: Env }>();
 
 const authRateLimiter = rateLimit({ max: 10, windowSeconds: 60 });
 
-// Cloudflare Turnstile siteverify. Only the Worker calls it, never the browser.
-// Token is single-use, must match the surface's action and an allowed hostname.
-async function verifyTurnstile(env: Env, token: string | undefined, action: string, ip: string): Promise<boolean> {
-  if (!env.TURNSTILE_SECRET_KEY) return true; // Not configured -> bot check off (documented)
-  if (!token || token.length > 2048) return false;
-  const hosts = (env.TURNSTILE_HOSTNAMES || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
-  if (hosts.length === 0) return false;
-  try {
-    const form = new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token });
-    if (ip && ip !== 'unknown') form.set('remoteip', ip);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
-    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-      method: 'POST',
-      body: form,
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    if (!res.ok) return false;
-    const data = (await res.json()) as { success?: boolean; action?: string; hostname?: string };
-    return data.success === true && data.action === action && hosts.includes((data.hostname || '').toLowerCase());
-  } catch {
-    return false;
-  }
-}
-
 // ALLOWED_SELF_SIGNUP_DOMAIN may list several domains: "ciie.edu.in,gmail.com".
 function emailAllowed(env: Env, email: string): boolean {
   const allowed = (env.ALLOWED_SELF_SIGNUP_DOMAIN || '')
@@ -71,9 +45,6 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
     return errorResponse(c, 429, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again in 15 minutes.');
   }
 
-  if (!(await verifyTurnstile(c.env, body.turnstileToken, 'login', ip))) {
-    return errorResponse(c, 400, 'CAPTCHA_FAILED', 'Bot verification failed. Please try again.');
-  }
 
   const supabase = createAuthClient(c.env);
   const { data, error } = await supabase.auth.signInWithPassword({
@@ -225,9 +196,6 @@ auth.post('/refresh', async (c) => {
 
 auth.post('/reset-password', authRateLimiter, zValidator('json', PasswordResetRequestSchema), async (c) => {
   const body = c.req.valid('json');
-  if (!(await verifyTurnstile(c.env, body.turnstileToken, 'reset', c.req.header('CF-Connecting-IP') || ''))) {
-    return errorResponse(c, 400, 'CAPTCHA_FAILED', 'Bot verification failed. Please try again.');
-  }
   // Intentionally does not reveal whether the account exists
   const supabase = getSupabase(c.env);
   const appUrl = c.env.APP_URL || (c.env.CORS_ALLOWED_ORIGINS || '').split(',')[0] || new URL(c.req.url).origin;
@@ -258,9 +226,6 @@ auth.post('/signup', authRateLimiter, zValidator('json', StudentRegisterSchema),
 
   if (!emailAllowed(c.env, body.email)) {
     return errorResponse(c, 403, 'DOMAIN_NOT_ALLOWED', 'Registration is restricted to your institutional email domain.');
-  }
-  if (!(await verifyTurnstile(c.env, body.turnstileToken, 'signup', c.req.header('CF-Connecting-IP') || ''))) {
-    return errorResponse(c, 400, 'CAPTCHA_FAILED', 'Bot verification failed. Please try again.');
   }
 
   const supabase = getSupabase(c.env);

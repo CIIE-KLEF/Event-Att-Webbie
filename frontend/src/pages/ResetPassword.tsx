@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -8,7 +8,6 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { AuthShell } from '../components/layout/AuthShell';
 import { request } from '../lib/api';
-import { Turnstile, type TurnstileHandle } from '../components/common/Turnstile';
 
 const emailSchema = z.object({
   email: z.string().email('Please enter a valid email address')
@@ -17,7 +16,6 @@ type EmailInput = z.infer<typeof emailSchema>;
 
 export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
-  const captcha = useRef<TurnstileHandle>(null);
   const {
     register,
     handleSubmit,
@@ -30,7 +28,7 @@ export function ForgotPasswordPage() {
     try {
       await request('/api/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ email: values.email, turnstileToken: captcha.current?.getToken() })
+        body: JSON.stringify({ email: values.email })
       });
       setSent(true);
       toast.success('If the account exists, a reset email has been sent.');
@@ -81,7 +79,6 @@ export function ForgotPasswordPage() {
             />
             {errors.email && <p className="field-error">{errors.email.message}</p>}
           </div>
-          <Turnstile ref={captcha} action="reset" />
           <Button type="submit" size="lg" className="w-full">
             Send reset link
           </Button>

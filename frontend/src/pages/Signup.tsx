@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { phoneField, yearField } from '@cii/shared';
 import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -9,7 +9,6 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { AuthShell } from '../components/layout/AuthShell';
 import { request, ApiRequestError } from '../lib/api';
-import { Turnstile, type TurnstileHandle } from '../components/common/Turnstile';
 
 const signupSchema = z.object({
   email: z.string().email('Enter a valid email address'),
@@ -26,7 +25,6 @@ export function SignupPage() {
 
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
-  const captcha = useRef<TurnstileHandle>(null);
 
   const {
     register,
@@ -42,15 +40,13 @@ export function SignupPage() {
     try {
       await request('/api/auth/signup', {
         method: 'POST',
-        body: JSON.stringify({ ...values, turnstileToken: captcha.current?.getToken() })
+        body: JSON.stringify(values)
       });
-      // The bot-check token is single-use, so sign in on the login page.
       toast.success('Account created. Sign in to continue.');
       navigate('/login');
     } catch (err) {
       const message = err instanceof ApiRequestError ? err.message : 'Could not create your account.';
       toast.error(message);
-      captcha.current?.reset();
     } finally {
       setSubmitting(false);
     }
@@ -106,7 +102,6 @@ export function SignupPage() {
           </div>
         </div>
 
-        <Turnstile ref={captcha} action="signup" />
       <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? 'Creating account…' : 'Create account'}
         </Button>

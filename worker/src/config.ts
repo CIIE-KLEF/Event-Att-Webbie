@@ -3,10 +3,6 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
 
-  // Turnstile
-  TURNSTILE_SECRET_KEY?: string;
-  TURNSTILE_HOSTNAMES?: string;
-
   // Notifications
   RESEND_API_KEY?: string;
   FEATURE_EMAIL_NOTIFICATIONS?: string;
