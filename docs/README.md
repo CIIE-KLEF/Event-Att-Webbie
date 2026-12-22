@@ -1,13 +1,13 @@
-# Student Event Permission & Medical Leave Approval System
+# CIIE Student Portal & Events Management System
 
-A web portal for students to request permission to attend external events or apply for medical leave. Faculty review requests according to the defined approval workflow, while admins manage faculty accounts and oversee records.
+A web portal for students to request permission to attend external events and discover published events, faculty to review requests, and admins to manage accounts, events and records.
 
 ## Goals
 
-- Replace manual permission and leave processing.
-- Let students submit requests and track progress.
+- Replace manual permission processing.
+- Let students submit requests, track progress and browse published events.
 - Give authorized faculty a clear approval dashboard.
-- Provide admins with account and request oversight.
+- Provide admins with account, event and request oversight.
 - Store documents privately and securely.
 - Keep the website responsive, simple and uncluttered.
 
@@ -15,9 +15,9 @@ A web portal for students to request permission to attend external events or app
 
 | Role | Capabilities |
 |---|---|
-| Student | Submit requests, upload documents, view own status and history |
-| Faculty | Review assigned requests, approve/reject and comment |
-| Admin | Create/manage faculty accounts, oversee requests and records |
+| Student | Submit requests, upload documents, view own status and history, browse published events |
+| Faculty | Review assigned requests, approve/reject and comment, use granted event tools |
+| Admin | Create/manage accounts, oversee requests, events and records |
 
 Admin creates faculty accounts. Student account creation (self-registration or admin-created) is still undecided.
 
@@ -26,8 +26,8 @@ Admin creates faculty accounts. Student account creation (self-registration or a
 ### Student dashboard
 - Overview of submitted requests.
 - Pending, approved, rejected and completed counts.
-- Recent activity.
-- Actions to create event or medical requests.
+- Events available to students.
+- Recent event requests.
 
 ### External event permission
 Students submit a request before attending. Collect:
@@ -44,23 +44,11 @@ Students submit a request before attending. Collect:
 
 The request is approved only after all three approve. If any approver rejects, the request becomes rejected. Pending decisions remain visible. After the event, the student uploads a certificate or participation proof. An authorized reviewer verifies the proof and marks the request completed.
 
-### Medical leave
-Collect:
-- Leave start date
-- Leave end date
-- Reason
-- Medical proof as one PDF
-
-**File limit:** one PDF, maximum 5 MB.
-
-**Any one** of these approvers may decide:
-- Student Counsellor
-- Raju
-- Suresh
-
-This is an OR workflow; all three approvals are not required. The institution must confirm whether one rejection immediately rejects the request or another eligible approver may still review it.
-
-Medical documents are sensitive. Access must be restricted to the student and authorized reviewers/admins according to institutional policy.
+### Published events
+- Students browse published events and open full details.
+- Details include description, eligibility, benefits, deadline, mode, location, official links, poster, attachments and QR code.
+- New, imported and extracted events start as drafts.
+- Publishing and event management need explicit permissions.
 
 ### Request history
 Students can review their own requests, submission dates, statuses, approval decisions and permitted comments/documents.
@@ -71,11 +59,13 @@ Students can review their own requests, submission dates, statuses, approval dec
 - Approve or reject.
 - Add comments.
 - Track pending and completed reviews.
+- Use event tools only when granted permissions.
 
 ### Admin dashboard
 - Create and manage faculty accounts.
 - Monitor requests and system activity.
 - Manage user roles and account status.
+- Manage events and faculty permissions.
 - Export records where authorized.
 
 ## Suggested statuses
@@ -112,8 +102,7 @@ Uploaded files are stored in R2. PostgreSQL stores metadata and R2 object keys. 
 - Event requests require Student Counsellor, Laukya and Raju to approve.
 - Event permission is granted only after all three approve.
 - Students can upload post-event participation proof.
-- Students can submit medical leave requests with one PDF up to 5 MB.
-- Medical leave can be decided by Student Counsellor, Raju or Suresh (any one).
+- Students can browse published events and view details.
 - Students can view request status and history.
 - Faculty can review and decide assigned requests.
 - Admin can oversee users, requests and records.
@@ -185,18 +174,15 @@ Use environment variables and provider secret management. Keep `.env` files, ser
 5. Build Worker API and private R2 integration.
 6. Build student event request flow.
 7. Implement the three-approver event workflow.
-8. Build medical leave and one-of-three approval workflow.
-9. Add document review and event completion.
-10. Build faculty and admin dashboards.
-11. Test permissions, uploads, audit logs and edge cases.
-12. Deploy staging and obtain institutional approval.
-13. Deploy production and monitor usage.
+8. Add document review and event completion.
+9. Build faculty and admin dashboards.
+10. Test permissions, uploads, audit logs and edge cases.
+11. Deploy staging and obtain institutional approval.
+12. Deploy production and monitor usage.
 
 ## Decisions still required
 
 - Student accounts: self-registration or admin-created?
-- Medical rejection: does one rejection immediately reject, or can another eligible approver decide?
-- Which admin roles may view medical PDFs?
 - Document retention: permanent or auto-archive/delete after a set period?
 - Event proof: allowed file types and maximum size?
 - Who verifies event certificates and marks requests completed?

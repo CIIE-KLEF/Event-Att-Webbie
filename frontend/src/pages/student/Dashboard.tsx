@@ -5,7 +5,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/button';
 import { Badge, statusBadgeVariant } from '../../components/ui/badge';
 import { SkeletonList } from '../../components/common/Skeleton';
-import type { DashboardStats, FacultyDesignation } from '@shared/types';
+import { EventCard } from '../events/Events';
+import type { DashboardStats, FacultyDesignation, PortalEvent } from '@shared/types';
 import { DESIGNATION_LABELS } from '@shared/types';
 import { formatDateTime } from '../../lib/utils';
 
@@ -15,8 +16,19 @@ export function StudentDashboard() {
     queryKey: ['dashboard-stats'],
     queryFn: () => request<DashboardStats>('/api/requests/stats')
   });
+  const {
+    data: eventsData,
+    isLoading: eventsLoading,
+    isError: eventsError,
+    refetch: refetchEvents
+  } = useQuery({
+    queryKey: ['events', 'public', 'dashboard'],
+    queryFn: () => request<{ data: PortalEvent[] }>('/api/events?scope=public'),
+    staleTime: 60_000
+  });
 
   const firstName = profile?.name?.split(' ')[0];
+  const events = eventsData?.data ?? [];
 
   return (
     <div className="space-y-8">
@@ -27,7 +39,7 @@ export function StudentDashboard() {
             Welcome back{firstName ? `, ${firstName}` : ''}
           </h1>
           <p className="page-sub">
-            Event permissions and new opportunities, from request to final decision.
+            Events open for you, and your event permission requests from request to final decision.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -73,9 +85,50 @@ export function StudentDashboard() {
         <CountCell label="Completed" value={data?.completedCount} index={3} />
       </section>
 
-      <section className="border border-line bg-card shadow-dossier">
+      <section aria-label="Events available" className="border border-line bg-card shadow-dossier">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+          <div>
+            <h2 className="panel-title">Events available</h2>
+            <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+              Published events and opportunities. Open a card for full details.
+            </p>
+          </div>
+          <Link to="/events" className="text-[12.5px] font-medium text-accent-600 underline-offset-4 hover:underline">
+            View all events{events.length > 0 ? ` (${events.length})` : ''}
+          </Link>
+        </div>
+
+        <div className="p-5">
+          {eventsLoading ? (
+            <SkeletonList count={2} />
+          ) : eventsError ? (
+            <p className="text-sm text-danger">
+              Events could not load.{' '}
+              <Button variant="ghost" size="sm" onClick={() => refetchEvents()}>
+                Try again
+              </Button>
+            </p>
+          ) : events.length === 0 ? (
+            <div>
+              <p className="font-display text-lg">No events published yet</p>
+              <p className="mt-1.5 max-w-md text-[13.5px] leading-relaxed text-muted-foreground">
+                New events will appear here when the events team publishes them. Check the Events page
+                again soon.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {events.slice(0, 4).map((event) => (
+                <EventCard key={event.id} event={event} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section aria-label="Your event requests" className="border border-line bg-card shadow-dossier">
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="panel-title">Recent activity</h2>
+          <h2 className="panel-title">Your event requests</h2>
           <Link to="/history" className="text-[12.5px] font-medium text-accent-600 underline-offset-4 hover:underline">
             Full history
           </Link>
@@ -120,19 +173,19 @@ export function StudentDashboard() {
                     to={`/event/${item.id}`}
                     className="data-row transition-colors hover:bg-muted/40"
                   >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{item.title}</p>
-                    <p className="mt-0.5 text-[12px] text-muted-foreground">
-                      Event permission ·{' '}
-                      {formatDateTime(item.updatedAt)}
-                      {(item.status === 'Approved' || item.status === 'Proof Pending') && (
-                        <span className="font-medium text-accent-600"> · Open to upload proof</span>
-                      )}
-                    </p>
-                  </div>
-                  <Badge variant={variant}>
-                    <span aria-hidden="true">{icon}</span> {label}
-                  </Badge>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{item.title}</p>
+                      <p className="mt-0.5 text-[12px] text-muted-foreground">
+                        Event permission ·{' '}
+                        {formatDateTime(item.updatedAt)}
+                        {(item.status === 'Approved' || item.status === 'Proof Pending') && (
+                          <span className="font-medium text-accent-600"> · Open to upload proof</span>
+                        )}
+                      </p>
+                    </div>
+                    <Badge variant={variant}>
+                      <span aria-hidden="true">{icon}</span> {label}
+                    </Badge>
                   </Link>
                 </li>
               );

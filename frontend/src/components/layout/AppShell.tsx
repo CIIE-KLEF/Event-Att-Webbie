@@ -32,7 +32,6 @@ const navLinks: NavItem[] = [
   { to: '/profile', label: 'My profile', short: 'Profile', roles: ['faculty'] },
 
   // Admin
-  { to: '/admin/events', label: 'Manage events', short: 'Manage', roles: ['admin'], permission: 'events.view' },
   { to: '/admin/users', label: 'People', roles: ['admin'] },
   { to: '/admin/requests', label: 'Requests', roles: ['admin'] },
   { to: '/admin/permissions', label: 'Permissions', short: 'Access', roles: ['admin'] },

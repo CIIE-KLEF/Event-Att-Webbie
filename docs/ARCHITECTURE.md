@@ -57,21 +57,7 @@ stateDiagram-v2
     Rejected --> [*]
 ```
 
-## 3. Medical Leave Approval Workflow (Any-One-Of)
-
-```mermaid
-stateDiagram-v2
-    [*] --> Pending: Student Submits (1 PDF <= 5MB)
-    Pending --> Approved: Student Counsellor Approves
-    Pending --> Approved: Raju Approves
-    Pending --> Approved: Suresh Approves
-    
-    Pending --> Rejected: Single Rejection [DEFAULT] (Immediate rejection)
-    Approved --> [*]
-    Rejected --> [*]
-```
-
-## 4. Repository Directory Structure
+## 3. Repository Directory Structure
 
 ```text
 E:\CIIE_Website/

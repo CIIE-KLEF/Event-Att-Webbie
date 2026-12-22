@@ -37,10 +37,7 @@ INSERT INTO public.approval_steps (request_type, step_order, approver_key, call_
 VALUES
   ('event', 1, 'faculty:f0000000-0000-0000-0000-000000000001', 'Student Counsellor'),
   ('event', 2, 'faculty:f0000000-0000-0000-0000-000000000002', 'Prof. Laukya'),
-  ('event', 3, 'faculty:f0000000-0000-0000-0000-000000000003', 'Prof. Raju'),
-  ('medical', 1, 'faculty:f0000000-0000-0000-0000-000000000001', 'Student Counsellor'),
-  ('medical', 2, 'faculty:f0000000-0000-0000-0000-000000000003', 'Prof. Raju'),
-  ('medical', 3, 'faculty:f0000000-0000-0000-0000-000000000004', 'Dr. Suresh')
+  ('event', 3, 'faculty:f0000000-0000-0000-0000-000000000003', 'Prof. Raju')
 ON CONFLICT (request_type, approver_key) DO NOTHING;
 
 INSERT INTO public.event_requests (id, student_id, event_name, start_date, end_date, venue, purpose, details, status, version)
@@ -52,18 +49,8 @@ VALUES (
   '2026-04-12',
   'IIT Hyderabad Tech Park',
   'Representing the college in a competitive AI hackathon.',
-  'Team of four students building an open-source medical triage assistant.',
+  'Team of four students building an open-source health triage assistant.',
   'Pending',
   1
 ) ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.medical_requests (id, student_id, leave_start, leave_end, reason, status, version)
-VALUES (
-  'm0000000-0000-0000-0000-000000000001',
-  '55000000-0000-0000-0000-000000000002',
-  '2026-03-15',
-  '2026-03-18',
-  'Acute viral fever requiring bed rest and monitoring.',
-  'Pending',
-  1
-) ON CONFLICT (id) DO NOTHING;

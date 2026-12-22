@@ -14,7 +14,6 @@ administrators and individually authorised faculty.
 - The existing **event permission workflow** (student request → approval steps → proof upload → completion)
   is preserved. The new Events module is separate: it lists and manages opportunities. It does not replace
   permission requests.
-- The **Medical Leaves** module has been removed from the interface, API and database.
 - Access to event management is controlled by **granular permissions** stored in `faculty_permissions`.
   Faculty receive nothing by default. Administrators hold every permission.
 
@@ -119,19 +118,7 @@ empty ("Deadline not announced"). `ON CONFLICT (slug) DO NOTHING` prevents dupli
 - Database functions used by the Worker: `process_request_decision` (now event-only), `derive_event_status`
   and `mark_event_completed`. The Worker keeps the existing final-decision guard and rate limits.
 
-## 10. Medical Leaves removal
-
-Removed from frontend: route, page (`NewMedicalLeave`), navigation, dashboard cards, forms, buttons,
-history branches and review queue branches. Removed from shared schemas/types: `medical` request type,
-medical document category, `CreateMedicalRequestSchema`, `MedicalRequest`, `deriveMedicalStatus` export.
-Removed from Worker: medical routes, queries, reports, exports, removal service, constants, and the
-`FEATURE_SINGLE_REJECTION_REJECTS` flag. Database cleanup in the migration: drops `medical_requests`,
-drops `derive_medical_status`, removes medical policies on `documents`, deletes `medical` rows from
-`approvals` and `approval_steps`, deletes `medical_proof` documents (0 rows existed in the live project),
-and replaces `process_request_decision` with an event-only version. Shared approval tables and functions
-were kept.
-
-## 11. Technology stack
+## 10. Technology stack
 
 | Layer | Technology |
 |---|---|
@@ -141,7 +128,7 @@ were kept.
 | Files | Cloudflare R2 private bucket `ciie-private-documents` |
 | CI/CD | GitHub Actions (`.github/workflows`) |
 
-## 12. Architecture diagram
+## 11. Architecture diagram
 
 ```
 Browser (React + Vite on Cloudflare Pages)
@@ -157,7 +144,7 @@ Cloudflare Worker (Hono, /api/*)
    └── Cloudflare R2 (private files)
 ```
 
-## 13. Project folder structure
+## 12. Project folder structure
 
 ```
 frontend/                 React app
@@ -177,7 +164,7 @@ tests/                    Vitest unit tests (+ tests/e2e Playwright smoke spec)
 docs/                     PERFORMANCE.md, ARCHITECTURE.md, TECH_STACK.md
 ```
 
-## 14. Environment variables
+## 13. Environment variables
 
 Frontend (root `.env`, read by `frontend/vite.config.ts` with `envDir` pointing to the repository root):
 
@@ -203,7 +190,7 @@ Worker (`worker/wrangler.toml` vars and secrets):
 | `ENVIRONMENT` | var | `production` or `development` |
 | `R2_BUCKET`, `RATE_LIMITS`, `RATE_LIMITER` | bindings | R2, KV and Durable Object bindings |
 
-## 15. Local installation
+## 14. Local installation
 
 ```bash
 npm install
@@ -220,7 +207,7 @@ npm test
 npm run build
 ```
 
-## 16. Database setup
+## 15. Database setup
 
 Apply migrations in order in the Supabase SQL editor, or with the Supabase CLI (`npx supabase db push`):
 
@@ -228,14 +215,14 @@ Apply migrations in order in the Supabase SQL editor, or with the Supabase CLI (
 2. `20260301000001_rls.sql`
 3. `20260301000002_functions.sql`
 4. ... later migrations in `supabase/migrations/`
-5. `20261222000000_events_permissions_medical_removal.sql` — creates `events`, `event_documents`,
+5. `20261222000000_events_permissions_cleanup.sql` — creates `events`, `event_documents`,
    `faculty_permissions`, `event_audit_logs`; enables RLS; makes `process_request_decision` event-only;
-   removes Medical Leaves objects; seeds 13 draft events.
+   drops obsolete request objects; seeds 13 events.
 
 The new tables must exist before deploying the Worker that serves `/api/events` and `/api/permissions`.
 Optional synthetic seed data is in `supabase/seed/seed.sql`.
 
-## 17. Supabase configuration
+## 16. Supabase configuration
 
 - Auth: email/password provider enabled. Email verification and password recovery use the configured
   Supabase templates.
@@ -245,7 +232,7 @@ Optional synthetic seed data is in `supabase/seed/seed.sql`.
   write grants. `faculty_permissions`, `event_audit_logs` and `event_documents` have no browser grants.
 - Existing stored functions stay executable only by `service_role`.
 
-## 18. Cloudflare Worker setup
+## 17. Cloudflare Worker setup
 
 ```bash
 cd worker
@@ -257,7 +244,7 @@ npx wrangler deploy
 `worker/wrangler.toml` binds the KV namespace `RATE_LIMITS`, the `RateLimiter` Durable Object, the R2
 bucket `R2_BUCKET`, and the daily cron `30 2 * * *` (proof reminders). Admin flow: `/api/health`.
 
-## 19. Cloudflare Pages deployment
+## 18. Cloudflare Pages deployment
 
 From the `worker/` folder (so the same Wrangler account is used):
 
@@ -273,7 +260,7 @@ Pages project: `ciie-portal` (live URL `https://ciie-portal-2qg.pages.dev`). Set
 `/*.webp`, and revalidation for `/` and `/index.html`. `frontend/public/_redirects` provides the SPA
 fallback.
 
-## 20. R2 storage setup
+## 19. R2 storage setup
 
 ```bash
 cd worker
@@ -287,7 +274,7 @@ npx wrangler r2 bucket create ciie-private-documents
 - Published event poster and uploaded QR images can be read publicly through
   `/api/public/events/:id/image/:kind` (published events only).
 
-## 21. Security and RLS
+## 20. Security and RLS
 
 - Supabase service role key stays in Worker secrets; never shipped to the browser.
 - Worker checks role and permission keys on every event and permission route (hiding buttons is not the
@@ -301,7 +288,7 @@ npx wrangler r2 bucket create ciie-private-documents
   confirmation dialogs in the UI.
 - Public event information exposes no student data.
 
-## 22. Performance optimisation
+## 21. Performance optimisation
 
 See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the full report.
 
@@ -314,7 +301,7 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the full report.
 - Cache headers verified live: hashed `/assets/*` are `immutable` for one year; `index.html` revalidates.
 - TanStack Query caching with `staleTime` on the student Events list; no health polling in the UI.
 
-## 23. Testing
+## 22. Testing
 
 ```bash
 npm run typecheck   # shared, worker, frontend
@@ -325,7 +312,7 @@ npm run build       # TypeScript + Vite production build
 Playwright E2E: `tests/e2e/smoke.spec.ts` exists, but Playwright is not installed in this workspace.
 There is no ESLint configuration in the repository, so no lint step is available.
 
-## 24. Backup and maintenance
+## 23. Backup and maintenance
 
 - `.github/workflows` contains the CI workflow and nightly backup job (`backup.yml`) that exports audit
   data to a 30-day GitHub artifact.
@@ -334,13 +321,13 @@ There is no ESLint configuration in the repository, so no lint step is available
   not configured in production currently (`FEATURE_EMAIL_NOTIFICATIONS=false`), so reminders send nothing.
 - Retention: archive old records manually and delete stored R2 objects to stay in the free tier.
 
-## 25. Troubleshooting
+## 24. Troubleshooting
 
 | Problem | Check |
 |---|---|
 | Blank page or stuck loading | Hard-refresh; the splash and error boundary should appear instead. Check browser console for chunk load failures; redeploy Pages so asset hashes match. |
 | `401` from the API | Session expired; sign in again. Confirm `VITE_API_URL` and `CORS_ALLOWED_ORIGINS` match the site origin. |
-| `/api/events` or `/api/permissions` returns a database error | Apply migration `20261222000000_events_permissions_medical_removal.sql`. |
+| `/api/events` or `/api/permissions` returns a database error | Apply migration `20261222000000_events_permissions_cleanup.sql`. |
 | Events page is empty | Only `published` events are listed; publish draft events in `/admin/events`. |
 | Faculty cannot open Manage events | Grant the needed permissions in `/admin/permissions`; faculty have none by default. |
 | Poster/QR image 404 on the public page | The event is not published, or no poster/QR is uploaded. |

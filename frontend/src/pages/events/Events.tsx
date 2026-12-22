@@ -177,7 +177,7 @@ export function EventsPage() {
   );
 }
 
-function EventCard({ event }: { event: PortalEvent }) {
+export function EventCard({ event }: { event: PortalEvent }) {
   const state = deadlineState(event);
   const [posterFailed, setPosterFailed] = useState(false);
   const showPoster = !!event.poster_path && !posterFailed;
