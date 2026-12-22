@@ -56,6 +56,9 @@ export const Captcha = forwardRef<CaptchaHandle>(function Captcha(_props, ref) {
           <RefreshCw className="h-4 w-4" aria-hidden="true" />
         </Button>
       </div>
+      {!loading && !challenge.src && (
+        <p className="text-xs text-danger">Could not load the image. Tap the refresh button to try again.</p>
+      )}
       <Input
         id="captcha-answer"
         autoComplete="off"

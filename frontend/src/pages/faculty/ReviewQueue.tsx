@@ -11,7 +11,6 @@ import { RequestTimeline } from '../../components/timeline/RequestTimeline';
 import type {
   Approval,
   EventRequest,
-  MedicalRequest,
   RequestStatus,
   ResolvedApproverStep,
   TeamMember
@@ -21,9 +20,8 @@ import { toast } from 'sonner';
 
 interface QueueItem {
   id: string;
-  request_type: 'event' | 'medical';
+  request_type: 'event';
   event_name?: string;
-  reason?: string;
   status: RequestStatus;
   student_name?: string;
   created_at: string;
@@ -31,8 +29,8 @@ interface QueueItem {
 }
 
 interface DetailData {
-  request: EventRequest & MedicalRequest & {
-    request_type: 'event' | 'medical';
+  request: EventRequest & {
+    request_type: 'event';
     approvals: Approval[];
   };
   approvers: ResolvedApproverStep[];
@@ -50,12 +48,11 @@ export function ReviewQueue() {
 
   const { data: approverData } = useQuery({
     queryKey: ['approvers'],
-    queryFn: () => request<{ event: ResolvedApproverStep[]; medical: ResolvedApproverStep[] }>('/api/profile/approvers')
+    queryFn: () => request<{ event: ResolvedApproverStep[] }>('/api/profile/approvers')
   });
 
-  const myStep = (type: 'event' | 'medical'): ResolvedApproverStep | undefined => {
-    const steps = type === 'event' ? approverData?.event : approverData?.medical;
-    return (steps || []).find((s) => s.faculty_id === profile?.id);
+  const myStep = (): ResolvedApproverStep | undefined => {
+    return (approverData?.event || []).find((s) => s.faculty_id === profile?.id);
   };
 
   const detailQuery = useQuery({
@@ -95,7 +92,7 @@ export function ReviewQueue() {
   const reviewed = detailQuery.data?.request;
   const finalStatuses = ['Approved', 'Rejected', 'Proof Pending', 'Completed'];
   const alreadyDecided = (reviewed?.approvals || []).some((a: { approver_id: string }) => a.approver_id === profile?.id);
-  const canDecide = !!activeItem && !!myStep(activeItem.request_type);
+  const canDecide = !!activeItem && !!myStep();
   const decisionLocked = !canDecide || (!!reviewed && (alreadyDecided || finalStatuses.includes(reviewed.status)));
 
   const decideMutation = useMutation({
@@ -105,7 +102,7 @@ export function ReviewQueue() {
       return request('/api/approvals/decision', {
         method: 'POST',
         body: JSON.stringify({
-          requestType: activeItem.request_type,
+          requestType: 'event',
           requestId: activeItem.id,
           decision,
           comment: decision === 'rejected' ? comment : comment || null,
@@ -130,7 +127,7 @@ export function ReviewQueue() {
     }
   });
 
-  const activeStep = activeItem ? myStep(activeItem.request_type) : undefined;
+  const activeStep = activeItem ? myStep() : undefined;
 
   const statsQuery = useQuery({
     queryKey: ['requests', 'faculty-stats', profile?.id],
@@ -199,9 +196,9 @@ export function ReviewQueue() {
           <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
             {allItems.map((item) => {
               const { variant, label, icon } = statusBadgeVariant(item.status);
-              const title = item.request_type === 'event' ? item.event_name : item.reason;
+              const title = item.event_name;
               return (
-                <li key={`${item.request_type}-${item.id}`}>
+                <li key={item.id}>
                   <button
                     type="button"
                     onClick={() => setActiveItem(item)}
@@ -211,7 +208,7 @@ export function ReviewQueue() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{title}</p>
                         <p className="text-xs text-muted-foreground">
-                          {item.request_type === 'event' ? 'Event' : 'Medical'} · {item.student_name || 'Student'} ·{' '}
+                          Event · {item.student_name || 'Student'} ·{' '}
                           {formatDate(item.created_at)}
                         </p>
                       </div>
@@ -240,10 +237,10 @@ export function ReviewQueue() {
           <Card className="my-8 w-full max-w-2xl bg-background" onClick={(e) => e.stopPropagation()}>
             <CardHeader>
               <CardTitle>
-                Review {activeItem.request_type === 'event' ? 'event request' : 'medical leave'}
+                Review event request
               </CardTitle>
               <p className="text-sm text-muted-foreground">
-                {activeItem.event_name || activeItem.reason}
+                {activeItem.event_name}
                 {activeStep ? ` · Deciding as ${activeStep.shown_name}` : ''}
               </p>
             </CardHeader>
@@ -253,41 +250,23 @@ export function ReviewQueue() {
               ) : detailQuery.data ? (
                 <div className="space-y-3 text-sm">
                   <dl className="grid gap-2 sm:grid-cols-2">
-                    {activeItem.request_type === 'event' ? (
-                      <>
-                        <Row label="Name" value={detailQuery.data.request.requester_name || '—'} />
-                        <Row label="Student ID" value={detailQuery.data.request.requester_id || '—'} />
-                        <Row label="Year" value={detailQuery.data.request.requester_year || '—'} />
-                        <Row label="Phone" value={detailQuery.data.request.requester_phone || '—'} />
-                        <Row label="Team" value={detailQuery.data.request.team_name || '—'} />
-                        <Row
-                          label="Dates"
-                          value={`${formatDate(detailQuery.data.request.start_date)} → ${formatDate(detailQuery.data.request.end_date)}`}
-                        />
-                        <Row label="Venue" value={detailQuery.data.request.venue || '—'} />
-                        <Row label="Counsellor" value={detailQuery.data.counsellor?.call_sign || '—'} />
-                      </>
-                    ) : (
-                      <>
-                        <Row label="Patient" value={detailQuery.data.request.patient_name || '—'} />
-                        <Row label="Student ID" value={detailQuery.data.request.patient_id || '—'} />
-                        <Row label="Year" value={detailQuery.data.request.patient_year || '—'} />
-                        <Row label="Phone" value={detailQuery.data.request.patient_phone || '—'} />
-                        <Row
-                          label="Leave"
-                          value={`${formatDate(detailQuery.data.request.leave_start)} → ${formatDate(detailQuery.data.request.leave_end)}`}
-                        />
-                        <Row label="Counsellor" value={detailQuery.data.counsellor?.call_sign || '—'} />
-                      </>
-                    )}
+                    <Row label="Name" value={detailQuery.data.request.requester_name || '—'} />
+                    <Row label="Student ID" value={detailQuery.data.request.requester_id || '—'} />
+                    <Row label="Year" value={detailQuery.data.request.requester_year || '—'} />
+                    <Row label="Phone" value={detailQuery.data.request.requester_phone || '—'} />
+                    <Row label="Team" value={detailQuery.data.request.team_name || '—'} />
+                    <Row
+                      label="Dates"
+                      value={`${formatDate(detailQuery.data.request.start_date)} → ${formatDate(detailQuery.data.request.end_date)}`}
+                    />
+                    <Row label="Venue" value={detailQuery.data.request.venue || '—'} />
+                    <Row label="Counsellor" value={detailQuery.data.counsellor?.call_sign || '—'} />
                   </dl>
 
                   <div className="border-t border-line pt-3">
                     <p className="text-xs text-muted-foreground">Reason / details</p>
                     <p className="mt-1 whitespace-pre-wrap text-[13px]">
-                      {activeItem.request_type === 'event'
-                        ? detailQuery.data.request.details
-                        : detailQuery.data.request.reason}
+                      {detailQuery.data.request.details}
                     </p>
                   </div>
 

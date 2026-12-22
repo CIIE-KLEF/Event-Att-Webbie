@@ -10,9 +10,6 @@ export interface Env {
   // Malware scanner
   FEATURE_MALWARE_SCANNER?: string;
 
-  // Medical rejection config
-  FEATURE_SINGLE_REJECTION_REJECTS?: string;
-
   // Self signup
   ALLOWED_SELF_SIGNUP_DOMAIN?: string;
   FEATURE_STUDENT_SELF_SIGNUP?: string;
@@ -35,9 +32,6 @@ export interface Env {
 // The live approval order is read from the approval_steps table, which an
 // administrator edits in the portal.
 export const MAX_UPLOAD_FILE_SIZE = 3 * 1024 * 1024; // 3 MB, strict
-// Kept as aliases so existing imports keep working.
-export const MAX_MEDICAL_FILE_SIZE = MAX_UPLOAD_FILE_SIZE;
-export const MAX_EVENT_PROOF_FILE_SIZE = MAX_UPLOAD_FILE_SIZE;
 export const ALLOWED_EVENT_PROOF_MIMES = ['application/pdf', 'image/jpeg', 'image/png'];
 export const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 export const SESSION_WARNING_MS = 2 * 60 * 1000; // 2 minutes before

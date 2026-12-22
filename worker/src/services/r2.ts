@@ -45,7 +45,7 @@ export function isValidPdfMagicBytes(data: ArrayBuffer): boolean {
 }
 
 export function isValidImageMagicBytes(data: ArrayBuffer, mime: string): boolean {
-  const bytes = new Uint8Array(data, 0, 8);
+  const bytes = new Uint8Array(data, 0, Math.min(12, data.byteLength));
   if (mime === 'image/jpeg') {
     return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   }
@@ -60,6 +60,11 @@ export function isValidImageMagicBytes(data: ArrayBuffer, mime: string): boolean
       bytes[6] === 0x1a &&
       bytes[7] === 0x0a
     );
+  }
+  if (mime === 'image/webp') {
+    // RIFF....WEBP
+    const ascii = (start: number) => String.fromCharCode(...bytes.slice(start, start + 4));
+    return bytes.length >= 12 && ascii(0) === 'RIFF' && ascii(8) === 'WEBP';
   }
   return false;
 }

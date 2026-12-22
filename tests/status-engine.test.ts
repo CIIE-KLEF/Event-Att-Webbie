@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deriveEventStatus, deriveMedicalStatus, type ApprovalDecision } from '../shared/src/status';
+import { deriveEventStatus, type ApprovalDecision } from '../shared/src/status';
 
 const step = (key: string, decision: 'approved' | 'rejected' = 'approved'): ApprovalDecision => ({
   approver_key: key,
@@ -42,29 +42,5 @@ describe('deriveEventStatus', () => {
 
   it('preserves Completed status', () => {
     expect(deriveEventStatus([], true, 'Completed')).toBe('Completed');
-  });
-});
-
-describe('deriveMedicalStatus', () => {
-  it('returns Pending with no approvals', () => {
-    expect(deriveMedicalStatus([], true)).toBe('Pending');
-  });
-
-  it('returns Approved when any approver approves', () => {
-    expect(deriveMedicalStatus([step('faculty:a')], true)).toBe('Approved');
-  });
-
-  it('returns Rejected on a single rejection by default', () => {
-    expect(deriveMedicalStatus([step('faculty:a', 'rejected')], true)).toBe('Rejected');
-  });
-
-  it('stays Pending on rejection when the rule is off', () => {
-    expect(deriveMedicalStatus([step('faculty:a', 'rejected')], false)).toBe('Pending');
-  });
-
-  it('approval takes precedence over rejection', () => {
-    expect(
-      deriveMedicalStatus([step('faculty:a'), step('faculty:b', 'rejected')], true)
-    ).toBe('Approved');
   });
 });

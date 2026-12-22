@@ -3,12 +3,15 @@ import {
   CreateEventRequestSchema,
   yearField,
   phoneField,
-  CreateMedicalRequestSchema,
   DecisionSchema,
   LoginSchema,
   MarkCompletedSchema,
   CreateFacultySchema,
-  PaginationQuerySchema
+  PaginationQuerySchema,
+  EventInputSchema,
+  EventStatusChangeSchema,
+  EventImportSchema,
+  FacultyPermissionsSchema
 } from '../shared/src/schemas';
 
 const eventExtras = {
@@ -24,12 +27,6 @@ const eventExtras = {
   members: []
 };
 
-const medicalExtras = {
-  patientName: 'Alex Fernandes',
-  patientId: 'USN-1001',
-  patientPhone: '9876543210',
-  patientYear: 'Y23'
-};
 
 describe('CreateEventRequestSchema', () => {
   it('accepts valid payload', () => {
@@ -106,27 +103,61 @@ describe('CreateEventRequestSchema', () => {
   });
 });
 
-describe('CreateMedicalRequestSchema', () => {
-  it('accepts valid payload', () => {
-    const result = CreateMedicalRequestSchema.safeParse({
-      ...medicalExtras,
-      leaveStart: '2026-03-15',
-      leaveEnd: '2026-03-18',
-      reason: 'Acute viral fever requiring rest',
-      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
-    });
-    expect(result.success).toBe(true);
+const validEventInput = {
+  title: 'National Incubator 2027',
+  organisation: 'AIC-BAMU Foundation',
+  category: 'National Incubator',
+  description: 'Support for early-stage student innovators.',
+  applicationDeadline: '2027-03-30T18:00:00+05:30',
+  registrationUrl: 'https://example.org/apply',
+  eventMode: 'online'
+};
+
+describe('EventInputSchema', () => {
+  it('accepts a valid event', () => {
+    expect(EventInputSchema.safeParse(validEventInput).success).toBe(true);
   });
 
-  it('rejects end before start', () => {
-    const result = CreateMedicalRequestSchema.safeParse({
-      ...medicalExtras,
-      leaveStart: '2026-03-20',
-      leaveEnd: '2026-03-10',
-      reason: 'Acute viral fever requiring rest',
-      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000'
-    });
-    expect(result.success).toBe(false);
+  it('turns empty optional fields into null', () => {
+    const result = EventInputSchema.safeParse({ ...validEventInput, eligibility: '', timezone: '   ' });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.eligibility).toBeNull();
+      expect(result.data.timezone).toBeNull();
+    }
+  });
+
+  it('rejects a short title and missing description', () => {
+    expect(EventInputSchema.safeParse({ ...validEventInput, title: 'ab' }).success).toBe(false);
+    expect(EventInputSchema.safeParse({ ...validEventInput, description: 'short' }).success).toBe(false);
+  });
+
+  it('rejects a bad registration link and a deadline without offset', () => {
+    expect(EventInputSchema.safeParse({ ...validEventInput, registrationUrl: 'not-a-url' }).success).toBe(false);
+    expect(EventInputSchema.safeParse({ ...validEventInput, applicationDeadline: '2027-03-30' }).success).toBe(false);
+  });
+
+  it('rejects an unknown event mode', () => {
+    expect(EventInputSchema.safeParse({ ...validEventInput, eventMode: 'hybrid-ish' }).success).toBe(false);
+  });
+});
+
+describe('EventStatusChangeSchema and EventImportSchema', () => {
+  it('allows only draft, published or archived', () => {
+    expect(EventStatusChangeSchema.safeParse({ status: 'published' }).success).toBe(true);
+    expect(EventStatusChangeSchema.safeParse({ status: 'deleted' }).success).toBe(false);
+  });
+
+  it('requires at least one import row', () => {
+    expect(EventImportSchema.safeParse({ rows: [] }).success).toBe(false);
+    expect(EventImportSchema.safeParse({ rows: [validEventInput] }).success).toBe(true);
+  });
+});
+
+describe('FacultyPermissionsSchema', () => {
+  it('accepts known permission keys only', () => {
+    expect(FacultyPermissionsSchema.safeParse({ permissions: ['events.view', 'events.publish'] }).success).toBe(true);
+    expect(FacultyPermissionsSchema.safeParse({ permissions: ['events.everything'] }).success).toBe(false);
   });
 });
 
@@ -157,7 +188,7 @@ describe('DecisionSchema', () => {
 
   it('accepts approval without comment', () => {
     const result = DecisionSchema.safeParse({
-      requestType: 'medical',
+      requestType: 'event',
       requestId: '123e4567-e89b-12d3-a456-426614174000',
       decision: 'approved',
       expectedVersion: 1,
@@ -201,13 +232,25 @@ describe('PaginationQuerySchema', () => {
 });
 
 describe('LoginSchema', () => {
+  const captcha = { captchaId: 'abc123', captchaAnswer: '42' };
+
+  it('accepts a valid login with captcha', () => {
+    const result = LoginSchema.safeParse({ email: 'user@ciie.edu.in', password: 'password123', ...captcha });
+    expect(result.success).toBe(true);
+  });
+
   it('rejects invalid email', () => {
-    const result = LoginSchema.safeParse({ email: 'not-email', password: 'password123' });
+    const result = LoginSchema.safeParse({ email: 'not-email', password: 'password123', ...captcha });
     expect(result.success).toBe(false);
   });
 
   it('rejects short password', () => {
-    const result = LoginSchema.safeParse({ email: 'user@ciie.edu.in', password: 'short' });
+    const result = LoginSchema.safeParse({ email: 'user@ciie.edu.in', password: 'short', ...captcha });
+    expect(result.success).toBe(false);
+  });
+
+  it('requires a captcha answer', () => {
+    const result = LoginSchema.safeParse({ email: 'user@ciie.edu.in', password: 'password123', captchaId: 'abc123', captchaAnswer: '' });
     expect(result.success).toBe(false);
   });
 });

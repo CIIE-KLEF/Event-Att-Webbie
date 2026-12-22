@@ -1,17 +1,9 @@
-import { useParams, Link, useLocation } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { request, requestUpload, downloadDocument, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
-import type {
-  EventRequest,
-  MedicalRequest,
-  Approval,
-  DocumentRecord,
-  ResolvedApproverStep,
-  TeamMember,
-  FacultyDesignation
-} from '@shared/types';
+import type { EventRequest, Approval, DocumentRecord, ResolvedApproverStep, TeamMember, FacultyDesignation } from '@shared/types';
 import { DESIGNATION_LABELS } from '@shared/types';
 import { Badge, statusBadgeVariant } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -24,8 +16,8 @@ import { buildProofPdf } from '../../lib/proof';
 import { useState } from 'react';
 
 interface RequestDetailData {
-  request: (EventRequest | MedicalRequest) & {
-    request_type: 'event' | 'medical';
+  request: EventRequest & {
+    request_type: 'event';
     approvals: Approval[];
     documents: DocumentRecord[];
   };
@@ -42,15 +34,12 @@ interface RequestDetailData {
 
 export function RequestDetailPage() {
   const { id = '' } = useParams();
-  const location = useLocation();
-  const type = location.pathname.startsWith('/medical') ? 'medical' : 'event';
-  const isEvent = type === 'event';
   const { profile } = useAuth();
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['request', type, id],
-    queryFn: () => request<RequestDetailData>(`/api/requests/${type}/${id}`),
+    queryKey: ['request', 'event', id],
+    queryFn: () => request<RequestDetailData>(`/api/requests/event/${id}`),
     enabled: !!id
   });
 
@@ -67,7 +56,7 @@ export function RequestDetailPage() {
     },
     onSuccess: () => {
       toast.success('Proof uploaded. A reviewer will verify it shortly.');
-      queryClient.invalidateQueries({ queryKey: ['request', type, id] });
+      queryClient.invalidateQueries({ queryKey: ['request', 'event', id] });
       setProofFiles([]);
     },
     onError: (err: unknown) => {
@@ -79,7 +68,7 @@ export function RequestDetailPage() {
   async function handleWithdraw() {
     if (!window.confirm('Withdraw this request? This cannot be undone once reviewers have started.')) return;
     try {
-      await request(`/api/requests/${type}/${id}`, { method: 'DELETE' });
+      await request(`/api/requests/event/${id}`, { method: 'DELETE' });
       toast.success('Request withdrawn.');
       queryClient.invalidateQueries({ queryKey: ['requests'] });
       window.location.href = '/history';
@@ -89,9 +78,7 @@ export function RequestDetailPage() {
     }
   }
 
-  if (isLoading) {
-    return <SkeletonList count={4} />;
-  }
+  if (isLoading) return <SkeletonList count={4} />;
 
   if (isError || !data) {
     return (
@@ -106,25 +93,19 @@ export function RequestDetailPage() {
     );
   }
 
-  const r = data.request;
-  const event = r as EventRequest;
-  const medical = r as MedicalRequest;
-  const { variant, label, icon } = statusBadgeVariant(r.status);
-  const student = profile?.id === r.student_id;
-  const canWithdraw = student && r.status === 'Pending';
-  const canUploadProof = isEvent && student && (r.status === 'Approved' || r.status === 'Proof Pending');
+  const event = data.request;
+  const { variant, label, icon } = statusBadgeVariant(event.status);
+  const student = profile?.id === event.student_id;
+  const canWithdraw = student && event.status === 'Pending';
+  const canUploadProof = student && (event.status === 'Approved' || event.status === 'Proof Pending');
   const members: TeamMember[] = Array.isArray(event.members) ? event.members : [];
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="page-title text-2xl">
-            {isEvent ? 'Event request' : 'Medical leave request'}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {isEvent ? event.event_name : medical.reason}
-          </p>
+          <h1 className="page-title text-2xl">Event request</h1>
+          <p className="text-sm text-muted-foreground">{event.event_name}</p>
         </div>
         <Badge variant={variant} className="text-sm">
           <span aria-hidden="true">{icon}</span> {label}
@@ -134,101 +115,69 @@ export function RequestDetailPage() {
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>{isEvent ? 'Event details' : 'Leave details'}</CardTitle>
+            <CardTitle>Event details</CardTitle>
           </CardHeader>
           <CardContent>
-            {isEvent ? (
-              <dl className="space-y-2 text-sm">
-                <DetailRow label="Event" value={event.event_name} />
-                <DetailRow label="Dates" value={`${formatDate(event.start_date)} → ${formatDate(event.end_date)}`} />
-                <DetailRow label="Venue" value={event.venue} />
-                <DetailRow label="Purpose" value={event.purpose} />
-                <DetailRow label="Details" value={event.details} />
-              </dl>
-            ) : (
-              <dl className="space-y-2 text-sm">
-                <DetailRow label="Leave" value={`${formatDate(medical.leave_start)} → ${formatDate(medical.leave_end)}`} />
-                <DetailRow label="Reason" value={medical.reason} />
-                <DetailRow label="Patient" value={medical.patient_name || '—'} />
-                <DetailRow label="Student ID" value={medical.patient_id || '—'} />
-                <DetailRow label="Year" value={medical.patient_year || '—'} />
-                <DetailRow label="Phone" value={medical.patient_phone || '—'} />
-              </dl>
-            )}
+            <dl className="space-y-2 text-sm">
+              <DetailRow label="Event" value={event.event_name} />
+              <DetailRow label="Dates" value={`${formatDate(event.start_date)} → ${formatDate(event.end_date)}`} />
+              <DetailRow label="Venue" value={event.venue} />
+              <DetailRow label="Purpose" value={event.purpose} />
+              <DetailRow label="Details" value={event.details} />
+            </dl>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <CardTitle>Approval timeline</CardTitle>
-            <CardDescription>
-              {isEvent
-                ? 'Every approver in the current hierarchy must approve.'
-                : 'Any one approver in the current hierarchy may decide the request.'}
-            </CardDescription>
+            <CardDescription>Every approver in the current hierarchy must approve.</CardDescription>
           </CardHeader>
           <CardContent>
-            <RequestTimeline
-              approvals={r.approvals || []}
-              approvers={data.approvers}
-              requestStatus={r.status}
-            />
+            <RequestTimeline approvals={event.approvals || []} approvers={data.approvers} requestStatus={event.status} />
           </CardContent>
         </Card>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>{isEvent ? 'Student and team' : 'Student details'}</CardTitle>
+          <CardTitle>Student and team</CardTitle>
           <CardDescription>
             {data.counsellor
               ? `Counsellor: ${data.counsellor.call_sign}${
-                  data.counsellor.designation
-                    ? ` · ${DESIGNATION_LABELS[data.counsellor.designation]}`
-                    : ''
+                  data.counsellor.designation ? ` · ${DESIGNATION_LABELS[data.counsellor.designation]}` : ''
                 }`
               : 'No counsellor assigned yet'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isEvent ? (
-            <>
-              <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                <DetailRow label="Name" value={event.requester_name || '—'} />
-                <DetailRow label="Student ID" value={event.requester_id || '—'} />
-                <DetailRow label="Year" value={event.requester_year || '—'} />
-                <DetailRow label="Phone" value={event.requester_phone || '—'} />
-                <DetailRow label="Team" value={event.team_name || '—'} />
-              </dl>
-              <div className="border-t border-line pt-3">
-                <p className="text-[12px] font-semibold text-accent-600">Team leader</p>
-                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
-                  <DetailRow label="Name" value={event.team_leader_name || '—'} />
-                  <DetailRow label="ID" value={event.team_leader_id || '—'} />
-                  <DetailRow label="Phone" value={event.team_leader_phone || '—'} />
-                  <DetailRow label="Year" value={event.team_leader_year || '—'} />
-                </dl>
-              </div>
-              {members.length > 0 && (
-                <div className="border-t border-line pt-3">
-                  <p className="text-[12px] font-semibold text-accent-600">Members</p>
-                  <ul className="mt-2 divide-y divide-line border border-line">
-                    {members.map((m, i) => (
-                      <li key={`${m.id}-${i}`} className="px-3 py-2 text-[13px]">
-                        <span className="font-medium">{m.name}</span> · ID {m.id} · Year {m.year} · {m.phone}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          ) : (
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              <DetailRow label="Name" value={medical.patient_name || '—'} />
-              <DetailRow label="Student ID" value={medical.patient_id || '—'} />
-              <DetailRow label="Year" value={medical.patient_year || '—'} />
-              <DetailRow label="Phone" value={medical.patient_phone || '—'} />
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            <DetailRow label="Name" value={event.requester_name || '—'} />
+            <DetailRow label="Student ID" value={event.requester_id || '—'} />
+            <DetailRow label="Year" value={event.requester_year || '—'} />
+            <DetailRow label="Phone" value={event.requester_phone || '—'} />
+            <DetailRow label="Team" value={event.team_name || '—'} />
+          </dl>
+          <div className="border-t border-line pt-3">
+            <p className="text-[12px] font-semibold text-accent-600">Team leader</p>
+            <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+              <DetailRow label="Name" value={event.team_leader_name || '—'} />
+              <DetailRow label="ID" value={event.team_leader_id || '—'} />
+              <DetailRow label="Phone" value={event.team_leader_phone || '—'} />
+              <DetailRow label="Year" value={event.team_leader_year || '—'} />
             </dl>
+          </div>
+          {members.length > 0 && (
+            <div className="border-t border-line pt-3">
+              <p className="text-[12px] font-semibold text-accent-600">Members</p>
+              <ul className="mt-2 divide-y divide-line border border-line">
+                {members.map((m, i) => (
+                  <li key={`${m.id}-${i}`} className="px-3 py-2 text-[13px]">
+                    <span className="font-medium">{m.name}</span> · ID {m.id} · Year {m.year} · {m.phone}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -237,13 +186,11 @@ export function RequestDetailPage() {
         <CardHeader>
           <CardTitle>Documents</CardTitle>
           <CardDescription>
-            {isEvent
-              ? 'Upload a participation certificate or proof after the event (PDF, JPG or PNG, up to 3 MB each). Several files are merged into one PDF.'
-              : 'Medical proof is visible only to you and the assigned reviewers.'}
+            Upload a participation certificate or proof after the event (PDF, JPG or PNG, up to 3 MB each). Several files are merged into one PDF.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {(r.documents || [])
+          {(event.documents || [])
             .filter((d) => !d.deleted_at)
             .map((doc) => (
               <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 border border-line bg-card p-3">
@@ -264,7 +211,7 @@ export function RequestDetailPage() {
             ))}
 
           {canUploadProof && (
-            <div className="border-t pt-3 space-y-2">
+            <div className="space-y-2 border-t pt-3">
               <label htmlFor="proof-upload" className="label">Upload participation proof</label>
               <FileDropzone
                 id="proof-upload"

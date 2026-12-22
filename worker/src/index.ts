@@ -11,6 +11,9 @@ import profileRoutes from './routes/profile';
 import onboarding from './routes/onboarding';
 import facultyRoutes from './routes/faculty';
 import importRoutes from './routes/import';
+import eventsRoutes from './routes/events';
+import permissionsRoutes from './routes/permissions';
+import publicEvents from './routes/publicEvents';
 import { requireAuth, requireOnboarding } from './middleware/auth';
 import { getSupabase } from './services/db';
 import { sendProofReminders } from './services/proofReminder';
@@ -47,6 +50,8 @@ app.get('/api/health', async (c) => {
 });
 
 app.route('/api/auth', auth);
+// Published event posters and QR images only; no private data is served here.
+app.route('/api/public/events', publicEvents);
 // Onboarding is allowed before the faculty gate opens.
 app.route('/api/onboarding', onboarding);
 
@@ -60,6 +65,8 @@ protectedRoutes.route('/admin', admin);
 protectedRoutes.route('/import', importRoutes);
 protectedRoutes.route('/faculty', facultyRoutes);
 protectedRoutes.route('/profile', profileRoutes);
+protectedRoutes.route('/events', eventsRoutes);
+protectedRoutes.route('/permissions', permissionsRoutes);
 
 app.route('/api', protectedRoutes);
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PERMISSION_KEYS } from './types';
 
 export const UserRoleSchema = z.enum(['student', 'faculty', 'admin']);
 export const FacultyDesignationSchema = z.enum([
@@ -19,9 +20,14 @@ export const RequestStatusSchema = z.enum([
   'Proof Pending',
   'Completed'
 ]);
-export const RequestTypeSchema = z.enum(['event', 'medical']);
+export const RequestTypeSchema = z.literal('event');
 export const DecisionTypeSchema = z.enum(['approved', 'rejected']);
-export const DocumentCategorySchema = z.enum(['medical_proof', 'event_proof']);
+export const DocumentCategorySchema = z.literal('event_proof');
+export const PermissionKeySchema = z.enum(PERMISSION_KEYS);
+export const FacultyPermissionsSchema = z.object({
+  permissions: z.array(PermissionKeySchema).max(PERMISSION_KEYS.length)
+});
+export type FacultyPermissionsInput = z.infer<typeof FacultyPermissionsSchema>;
 
 export const phoneField = z.string().trim().regex(/^\d{10}$/, 'Phone number must be exactly 10 digits');
 
@@ -155,23 +161,51 @@ export const CreateEventRequestSchema = z
   });
 export type CreateEventRequestInput = z.infer<typeof CreateEventRequestSchema>;
 
-// Medical Request Creation Schema
-export const CreateMedicalRequestSchema = z
-  .object({
-    leaveStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be in YYYY-MM-DD format'),
-    leaveEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be in YYYY-MM-DD format'),
-    reason: z.string().min(10, 'Reason must be at least 10 characters').max(1000),
-    patientName: z.string().trim().min(2, 'Patient name is required').max(100),
-    patientId: z.string().trim().min(1, 'Student ID is required').max(50),
-    patientPhone: phoneField,
-    patientYear: yearField,
-    idempotencyKey: z.string().uuid('Idempotency key must be a valid UUID')
-  })
-  .refine((data) => new Date(data.leaveEnd) >= new Date(data.leaveStart), {
-    message: 'Leave end date cannot be earlier than start date',
-    path: ['leaveEnd']
-  });
-export type CreateMedicalRequestInput = z.infer<typeof CreateMedicalRequestSchema>;
+// Events (opportunity listings managed by admins and permitted faculty)
+export const EventStatusSchema = z.enum(['draft', 'published', 'archived']);
+export const EventModeSchema = z.enum(['online', 'offline', 'hybrid']);
+
+// Empty form fields arrive as "". Store them as null instead.
+const emptyToNull = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? null : value);
+const optionalText = (max: number) =>
+  z.preprocess(emptyToNull, z.string().trim().max(max).nullable().optional());
+const optionalUrl = z.preprocess(
+  emptyToNull,
+  z.string().trim().url('Enter a full link starting with http:// or https://').max(500).nullable().optional()
+);
+const optionalDeadline = z.preprocess(
+  emptyToNull,
+  z.string().trim().datetime({ offset: true, message: 'Deadline must be a full date and time' }).nullable().optional()
+);
+
+export const EventInputSchema = z.object({
+  title: z.string().trim().min(3, 'Title must be at least 3 characters').max(200),
+  organisation: z.string().trim().min(2, 'Organisation is required').max(200),
+  category: z.string().trim().min(2, 'Category is required').max(100),
+  shortDescription: optionalText(300),
+  description: z.string().trim().min(10, 'Description must be at least 10 characters').max(10000),
+  eligibility: optionalText(3000),
+  location: optionalText(200),
+  eventMode: z.preprocess(emptyToNull, EventModeSchema.nullable().optional()),
+  applicationDeadline: optionalDeadline,
+  timezone: optionalText(80),
+  registrationUrl: optionalUrl,
+  officialWebsite: optionalUrl,
+  benefits: optionalText(3000),
+  importantDates: optionalText(3000),
+  requiredDocuments: optionalText(3000),
+  contactInfo: optionalText(1000)
+});
+export type EventInput = z.infer<typeof EventInputSchema>;
+
+export const EventUpdateSchema = EventInputSchema.partial();
+export type EventUpdateInput = z.infer<typeof EventUpdateSchema>;
+
+export const EventStatusChangeSchema = z.object({ status: EventStatusSchema });
+
+export const EventImportSchema = z.object({
+  rows: z.array(z.unknown()).min(1, 'Add at least one row').max(200, 'Import at most 200 rows at a time')
+});
 
 // Approval Decision Schema
 export const DecisionSchema = z

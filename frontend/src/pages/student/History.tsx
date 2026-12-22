@@ -11,9 +11,8 @@ import { formatDate } from '../../lib/utils';
 
 interface HistoryItem {
   id: string;
-  request_type: 'event' | 'medical';
+  request_type: 'event';
   event_name?: string;
-  reason?: string;
   status: RequestStatus;
   created_at: string;
 }
@@ -54,7 +53,7 @@ export function HistoryPage() {
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-5">
         <div>
           <h1 className="page-title">Request history</h1>
-          <p className="page-sub">Every request you have submitted, newest first.</p>
+          <p className="page-sub">Every event permission request you have submitted, newest first.</p>
         </div>
         <select
           value={statusFilter}
@@ -89,22 +88,14 @@ export function HistoryPage() {
           <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
             {allItems.map((item) => {
               const { variant, label, icon } = statusBadgeVariant(item.status);
-              const title = item.request_type === 'event' ? item.event_name : item.reason;
-              const detail =
-                item.request_type === 'event'
-                  ? 'External event permission'
-                  : 'Medical leave';
               return (
-                <li key={`${item.request_type}-${item.id}`}>
-                  <Link
-                    to={item.request_type === 'event' ? `/event/${item.id}` : `/medical/${item.id}`}
-                    className="block px-5 py-4 transition-colors hover:bg-muted/40"
-                  >
+                <li key={item.id}>
+                  <Link to={`/event/${item.id}`} className="block px-5 py-4 transition-colors hover:bg-muted/40">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{title || detail}</p>
+                        <p className="truncate text-sm font-medium">{item.event_name || 'Event permission request'}</p>
                         <p className="text-xs text-muted-foreground">
-                          {detail} · Submitted {formatDate(item.created_at)}
+                          External event permission · Submitted {formatDate(item.created_at)}
                         </p>
                       </div>
                       <Badge variant={variant}>

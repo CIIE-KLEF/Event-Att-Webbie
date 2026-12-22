@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react';
 import type { Profile } from '@shared/types';
 
+export type AuthStatus = 'initialising' | 'unauthenticated' | 'authenticated' | 'error';
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -17,7 +19,12 @@ export interface LoginResult {
 
 export interface AuthState {
   profile: Profile | null;
+  /** Explicit session state: initialising, unauthenticated, authenticated or error. */
+  status: AuthStatus;
+  /** True only while the initial session check is running. */
   loading: boolean;
+  error: string | null;
+  retry: () => void;
   login: (
     email: string,
     password: string,

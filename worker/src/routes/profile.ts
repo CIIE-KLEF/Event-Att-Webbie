@@ -9,6 +9,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import type { Env } from '../config';
 import { getCounsellor, listFaculty } from '../services/approvals';
+import { getEffectivePermissions } from '../services/permissions';
 
 const profileRoutes = new Hono<{ Bindings: Env }>();
 
@@ -42,6 +43,7 @@ profileRoutes.get('/', requireAuth, async (c) => {
   return c.json({
     profile: {
       ...safeProfile,
+      permissions: await getEffectivePermissions(c.env, profile),
       email: profile.email || user.email,
       counsellor_name: counsellorName,
       counsellor_call_sign: counsellorCallSign,
@@ -145,15 +147,12 @@ profileRoutes.post(
   }
 );
 
-// Active approvers for both request types, with the names students see.
+// Active approvers for event permission requests, with the names students see.
 profileRoutes.get('/approvers', requireAuth, async (c) => {
   const { getResolvedSteps } = await import('../services/approvals');
   const faculty = await listFaculty(c.env);
-  const [event, medical] = await Promise.all([
-    getResolvedSteps(c.env, 'event', faculty),
-    getResolvedSteps(c.env, 'medical', faculty)
-  ]);
-  return c.json({ event, medical });
+  const event = await getResolvedSteps(c.env, 'event', faculty);
+  return c.json({ event });
 });
 
 // Admin helper: list counsellors so admins can assign students.

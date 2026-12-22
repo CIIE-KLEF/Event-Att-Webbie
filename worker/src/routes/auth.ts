@@ -13,6 +13,7 @@ import {
   resetLoginFailures
 } from '../middleware/auth';
 import { getCounsellor } from '../services/approvals';
+import { getEffectivePermissions } from '../services/permissions';
 import {
   normalizeRecoveryCode,
   sha256Hex,
@@ -329,9 +330,12 @@ auth.get('/me', requireAuth, async (c) => {
       temp_password_cipher?: unknown;
     };
 
+  const permissions = await getEffectivePermissions(c.env, profile);
+
   return c.json({
     profile: {
       ...safeProfile,
+      permissions,
       email: profile.email || user.email,
       counsellor_name: counsellorName,
       counsellor_call_sign: counsellorCallSign,

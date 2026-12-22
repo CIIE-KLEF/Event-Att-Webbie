@@ -4,23 +4,41 @@ import { OfflineBanner } from '../common/OfflineBanner';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { SessionWarning } from '../common/SessionWarning';
 import { cn } from '../../lib/utils';
+import type { PermissionKey, UserRole } from '@shared/types';
 
-const navLinks: Array<{ to: string; label: string; short?: string; role: 'student' | 'faculty' | 'admin' }> = [
-  { to: '/dashboard', label: 'Dashboard', role: 'student' },
-  { to: '/new-event', label: 'New event request', short: 'Event', role: 'student' },
-  { to: '/new-medical', label: 'Medical leave', short: 'Leave', role: 'student' },
-  { to: '/history', label: 'History', role: 'student' },
-  { to: '/profile', label: 'My profile', short: 'Profile', role: 'student' },
+interface NavItem {
+  to: string;
+  label: string;
+  short?: string;
+  roles: UserRole[];
+  permission?: PermissionKey;
+  end?: boolean;
+}
 
-  { to: '/faculty/students', label: 'My students', short: 'Students', role: 'faculty' },
-  { to: '/faculty/queue', label: 'Requests', short: 'Requests', role: 'faculty' },
-  { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', role: 'faculty' },
-  { to: '/profile', label: 'My profile', short: 'Profile', role: 'faculty' },
+const navLinks: NavItem[] = [
+  // Student
+  { to: '/dashboard', label: 'Dashboard', roles: ['student'], end: true },
+  { to: '/events', label: 'Events', short: 'Events', roles: ['student', 'faculty', 'admin'] },
+  { to: '/new-event', label: 'New event request', short: 'Request', roles: ['student'] },
+  { to: '/history', label: 'History', roles: ['student'] },
+  { to: '/profile', label: 'My profile', short: 'Profile', roles: ['student'] },
 
-  { to: '/admin/users', label: 'People', role: 'admin' },
-  { to: '/admin/requests', label: 'Requests', role: 'admin' },
-  { to: '/admin/settings', label: 'Approval order', short: 'Approvals', role: 'admin' },
-  { to: '/admin/audit', label: 'Audit log', short: 'Audit', role: 'admin' }
+  // Faculty
+  { to: '/faculty/students', label: 'My students', short: 'Students', roles: ['faculty'] },
+  { to: '/faculty/queue', label: 'Requests', short: 'Requests', roles: ['faculty'] },
+  { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', roles: ['faculty'] },
+  { to: '/admin/events', label: 'Manage events', short: 'Manage', roles: ['faculty', 'admin'], permission: 'events.view' },
+  { to: '/admin/permissions', label: 'Permissions', short: 'Access', roles: ['faculty'], permission: 'faculty.permissions.manage' },
+  { to: '/profile', label: 'My profile', short: 'Profile', roles: ['faculty'] },
+
+  // Admin
+  { to: '/admin/events', label: 'Manage events', short: 'Manage', roles: ['admin'], permission: 'events.view' },
+  { to: '/admin/users', label: 'People', roles: ['admin'] },
+  { to: '/admin/requests', label: 'Requests', roles: ['admin'] },
+  { to: '/admin/permissions', label: 'Permissions', short: 'Access', roles: ['admin'] },
+  { to: '/admin/settings', label: 'Approval order', short: 'Approvals', roles: ['admin'] },
+  { to: '/admin/import', label: 'Import students', short: 'Import', roles: ['admin'] },
+  { to: '/admin/audit', label: 'Audit log', short: 'Audit', roles: ['admin'] }
 ];
 
 const roleLabel: Record<string, string> = {
@@ -33,7 +51,12 @@ export function AppShell() {
   const { profile, logout } = useAuth();
   if (!profile) return null;
 
-  const links = navLinks.filter((l) => l.role === profile.role);
+  const granted = new Set(profile.permissions || []);
+  const links = navLinks.filter((link) => {
+    if (!link.roles.includes(profile.role)) return false;
+    if (!link.permission) return true;
+    return profile.role === 'admin' || granted.has(link.permission);
+  });
   const roleName = roleLabel[profile.role] || profile.role;
 
   return (
@@ -44,7 +67,7 @@ export function AppShell() {
       {/* Desktop rail */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[248px] flex-col border-r border-line bg-card px-4 py-6 md:flex">
         <div className="px-2">
-          <img src="/logo.webp" alt="KL MDI&E" className="h-9 w-auto" />
+          <img src="/logo.webp" alt="KL MDI&E" className="h-9 w-auto" width="90" height="36" />
           <p className="mt-3 font-display text-[15px] leading-tight tracking-tight">
             Student Requests &amp; Permissions
           </p>
@@ -52,11 +75,12 @@ export function AppShell() {
         </div>
 
         <p className="mb-2 mt-9 px-2 text-[11px] font-semibold text-muted-foreground">{roleName}</p>
-        <nav aria-label="Primary navigation" className="flex flex-col gap-0.5">
+        <nav aria-label="Primary navigation" className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
           {links.map((link) => (
             <NavLink
-              key={link.to}
+              key={`${link.to}-${link.label}`}
               to={link.to}
+              end={link.end}
               className={({ isActive }) =>
                 cn(
                   'relative border-l-2 py-2 pl-3 pr-2 text-[13.5px] font-medium transition-colors',
@@ -71,7 +95,7 @@ export function AppShell() {
           ))}
         </nav>
 
-        <div className="mt-auto border-t border-line pt-4">
+        <div className="mt-4 border-t border-line pt-4">
           <NavLink to="/profile" className="flex items-center gap-2.5 px-2">
             {profile.avatar_url ? (
               <img
@@ -105,7 +129,7 @@ export function AppShell() {
       {/* Mobile header */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-card px-4 py-3 md:hidden">
         <div className="flex items-center gap-2.5">
-          <img src="/logo.webp" alt="KL MDI&E" className="h-6 w-auto" />
+          <img src="/logo.webp" alt="KL MDI&E" className="h-6 w-auto" width="60" height="24" />
           <div>
             <p className="font-display text-[13px] leading-tight tracking-tight">Student Requests &amp; Permissions</p>
             <p className="mt-0.5 text-[10px] text-muted-foreground">MDIE department, KL University</p>
@@ -127,24 +151,24 @@ export function AppShell() {
       </header>
 
       <main className="px-4 pb-24 pt-6 sm:px-8 md:ml-[248px] md:pb-14 md:pt-10">
-        <div className="mx-auto w-full max-w-[880px]">
+        <div className="mx-auto w-full max-w-[980px]">
           <Outlet />
         </div>
       </main>
 
-      {/* Mobile bottom nav */}
+      {/* Mobile bottom nav: scrolls sideways when there are many links */}
       <nav
         aria-label="Primary navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-card md:hidden"
-        style={{ gridTemplateColumns: `repeat(${Math.min(links.length, 5)}, minmax(0, 1fr))` }}
+        className="fixed inset-x-0 bottom-0 z-30 flex overflow-x-auto border-t border-line bg-card md:hidden"
       >
-        {links.slice(0, 5).map((link) => (
+        {links.map((link) => (
           <NavLink
-            key={link.to}
+            key={`m-${link.to}-${link.label}`}
             to={link.to}
+            end={link.end}
             className={({ isActive }) =>
               cn(
-                'border-t-2 py-2.5 text-center text-[11.5px] font-medium leading-tight transition-colors',
+                'min-w-[74px] flex-1 border-t-2 px-2 py-2.5 text-center text-[11.5px] font-medium leading-tight transition-colors',
                 isActive
                   ? 'border-accent-500 bg-accent-50/60 text-accent-600'
                   : 'border-transparent text-muted-foreground'

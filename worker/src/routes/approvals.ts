@@ -67,8 +67,7 @@ approvals.post(
 
     // The approver step comes from the editable hierarchy. The first step is
     // the student's own counsellor, so look up that counsellor first.
-    const requestTable = body.requestType === 'event' ? 'event_requests' : 'medical_requests';
-    const { data: reqRow } = await supabase.from(requestTable).select('student_id').eq('id', body.requestId).maybeSingle();
+    const { data: reqRow } = await supabase.from('event_requests').select('student_id').eq('id', body.requestId).maybeSingle();
     const { data: owner } = reqRow
       ? await supabase.from('profiles').select('counsellor_id').eq('id', reqRow.student_id).maybeSingle()
       : { data: null };
@@ -89,8 +88,6 @@ approvals.post(
       );
     }
 
-    const singleRejectionRejects = c.env.FEATURE_SINGLE_REJECTION_REJECTS !== 'false';
-
     // Execute atomic PostgreSQL function inside transaction
     const { data, error } = await supabase.rpc('process_request_decision', {
       p_request_type: body.requestType,
@@ -100,7 +97,7 @@ approvals.post(
       p_decision: body.decision,
       p_comment: body.comment || null,
       p_expected_version: body.expectedVersion,
-      p_single_rejection_rejects: singleRejectionRejects,
+      p_single_rejection_rejects: true,
       p_public_response: body.publicResponse || null
     });
 
@@ -121,17 +118,16 @@ approvals.post(
     );
 
     // Optional email notification dispatch
-    const table = body.requestType === 'event' ? 'event_requests' : 'medical_requests';
     const { data: reqData } = await supabase
-      .from(table)
-      .select('student_id, event_name, reason')
+      .from('event_requests')
+      .select('student_id, event_name')
       .eq('id', body.requestId)
       .single();
 
     if (reqData) {
       const { data: studentUser } = await supabase.auth.admin.getUserById(reqData.student_id);
       if (studentUser?.user?.email) {
-        const title = (reqData as any).event_name || (reqData as any).reason || 'Request';
+        const title = reqData.event_name || 'Request';
         c.executionCtx.waitUntil(
           notifyRequestDecision(c.env, studentUser.user.email, title, data.newStatus)
         );

@@ -5,8 +5,8 @@ interface AuthShellProps {
 }
 
 const facts = [
-  ['Event permission', 'Three faculty approvals, then the participation proof.'],
-  ['Medical leave', 'One PDF proof. Any one of the three reviewers decides.'],
+  ['Event permission', 'Faculty approvals in order, then your participation proof.'],
+  ['Discover events', 'Published opportunities, deadlines, eligibility and official links.'],
   ['Record keeping', 'Every decision is kept in a read-only audit trail.']
 ];
 

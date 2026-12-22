@@ -40,11 +40,106 @@ export type RequestStatus =
   | 'Proof Pending'
   | 'Completed';
 
-export type RequestType = 'event' | 'medical';
+export type RequestType = 'event';
 
 export type DecisionType = 'approved' | 'rejected';
 
-export type DocumentCategory = 'medical_proof' | 'event_proof';
+export type DocumentCategory = 'event_proof';
+
+/** Event management permissions. Admins hold every key; faculty get them one by one. */
+export const PERMISSION_KEYS = [
+  'events.view',
+  'events.create',
+  'events.edit',
+  'events.delete',
+  'events.publish',
+  'events.archive',
+  'events.manage_documents',
+  'events.manage_qr',
+  'faculty.permissions.manage',
+  'admin.accounts.manage'
+] as const;
+export type PermissionKey = (typeof PERMISSION_KEYS)[number];
+
+export const PERMISSION_LABELS: Record<PermissionKey, string> = {
+  'events.view': 'View the event management list',
+  'events.create': 'Create events and import CSV',
+  'events.edit': 'Edit events they created',
+  'events.delete': 'Delete events they created',
+  'events.publish': 'Publish and unpublish events',
+  'events.archive': 'Archive events',
+  'events.manage_documents': 'Manage event posters and documents',
+  'events.manage_qr': 'Manage event QR codes',
+  'faculty.permissions.manage': 'Manage faculty permissions',
+  'admin.accounts.manage': 'Manage administrator accounts'
+};
+
+export type EventStatus = 'draft' | 'published' | 'archived';
+export type EventMode = 'online' | 'offline' | 'hybrid';
+
+/** An event or opportunity shown on the student Events dashboard. */
+export interface PortalEvent {
+  id: string;
+  title: string;
+  slug: string;
+  organisation: string;
+  category: string;
+  short_description: string | null;
+  description: string;
+  eligibility: string | null;
+  location: string | null;
+  event_mode: EventMode | null;
+  application_deadline: string | null;
+  timezone: string | null;
+  registration_url: string | null;
+  official_website: string | null;
+  benefits: string | null;
+  important_dates: string | null;
+  required_documents: string | null;
+  contact_info: string | null;
+  qr_code_path: string | null;
+  poster_path: string | null;
+  status: EventStatus;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+  deleted_at?: string | null;
+}
+
+export interface EventDocument {
+  id: string;
+  event_id: string;
+  file_name: string;
+  file_path: string;
+  file_type: string;
+  file_size: number;
+  kind: 'poster' | 'attachment' | 'qr';
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface EventAuditLog {
+  id: string;
+  event_id: string;
+  actor_id: string | null;
+  actor_name?: string | null;
+  action: string;
+  previous_values: Record<string, unknown> | null;
+  new_values: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface FacultyPermission {
+  id: string;
+  faculty_user_id: string;
+  permission_key: PermissionKey;
+  granted_by: string | null;
+  granted_by_name?: string | null;
+  granted_at: string;
+  revoked_at: string | null;
+}
 
 export interface TeamMember {
   name: string;
@@ -86,6 +181,8 @@ export interface Profile {
   temp_password_cipher?: string | null;
   temp_password_expires_at?: string | null;
   onboarding_completed_at?: string | null;
+  /** Effective event permissions, filled by the Worker. */
+  permissions?: PermissionKey[];
   created_at: string;
   updated_at?: string;
 }
@@ -111,27 +208,6 @@ export interface EventRequest {
   team_leader_phone?: string | null;
   team_leader_year?: string | null;
   members?: TeamMember[];
-  status: RequestStatus;
-  version: number;
-  deleted_at: string | null;
-  created_at: string;
-  updated_at: string;
-  approvals?: Approval[];
-  documents?: DocumentRecord[];
-}
-
-export interface MedicalRequest {
-  id: string;
-  student_id: string;
-  student_name?: string;
-  student_dept?: string;
-  leave_start: string; // ISO date YYYY-MM-DD
-  leave_end: string;
-  reason: string;
-  patient_name?: string | null;
-  patient_id?: string | null;
-  patient_phone?: string | null;
-  patient_year?: string | null;
   status: RequestStatus;
   version: number;
   deleted_at: string | null;

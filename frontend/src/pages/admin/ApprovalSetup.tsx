@@ -150,16 +150,14 @@ export function ApprovalSetup() {
       ) : isError ? (
         <Card><CardContent className="py-6 text-sm text-danger">Could not load the hierarchy.</CardContent></Card>
       ) : (
-        (['event', 'medical'] as RequestType[]).map((type) => {
+        (['event'] as RequestType[]).map((type) => {
           const typeSteps = steps.filter((s) => s.request_type === type);
           return (
             <Card key={type}>
               <CardHeader>
-                <CardTitle>{type === 'event' ? 'Event requests' : 'Medical leave'}</CardTitle>
+                <CardTitle>Event requests</CardTitle>
                 <CardDescription>
-                  {type === 'event'
-                    ? 'All active steps must approve. A single rejection rejects the request.'
-                    : 'Any one active step can approve or reject.'}
+                  All active steps must approve. A single rejection rejects the request.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -235,7 +233,6 @@ export function ApprovalSetup() {
               className="h-10 w-full rounded-md border border-line bg-card px-2 text-sm"
             >
               <option value="event">Event</option>
-              <option value="medical">Medical</option>
             </select>
           </div>
           <div>

@@ -27,15 +27,15 @@ export function StudentDashboard() {
             Welcome back{firstName ? `, ${firstName}` : ''}
           </h1>
           <p className="page-sub">
-            Event permissions and medical leave, from request to final decision.
+            Event permissions and new opportunities, from request to final decision.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/new-event">
             <Button>New event request</Button>
           </Link>
-          <Link to="/new-medical">
-            <Button variant="outline">Medical leave</Button>
+          <Link to="/events">
+            <Button variant="outline">Browse events</Button>
           </Link>
         </div>
       </header>
@@ -96,16 +96,16 @@ export function StudentDashboard() {
           <div className="px-5 py-10">
             <p className="font-display text-lg">No requests yet</p>
             <p className="mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-muted-foreground">
-              Start with an event request if you are travelling for a competition, or a medical leave
-              if you need time away from class.
+              Start with an event request if you are travelling for a competition, or browse the Events
+              page for new opportunities.
             </p>
             <div className="mt-5 flex gap-2">
               <Link to="/new-event">
                 <Button size="sm">Create event request</Button>
               </Link>
-              <Link to="/new-medical">
+              <Link to="/events">
                 <Button size="sm" variant="outline">
-                  Apply for leave
+                  Browse events
                 </Button>
               </Link>
             </div>
@@ -117,15 +117,15 @@ export function StudentDashboard() {
               return (
                 <li key={`${item.type}-${item.id}`}>
                   <Link
-                    to={item.type === 'event' ? `/event/${item.id}` : `/medical/${item.id}`}
+                    to={`/event/${item.id}`}
                     className="data-row transition-colors hover:bg-muted/40"
                   >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{item.title}</p>
                     <p className="mt-0.5 text-[12px] text-muted-foreground">
-                      {item.type === 'event' ? 'Event permission' : 'Medical leave'} ·{' '}
+                      Event permission ·{' '}
                       {formatDateTime(item.updatedAt)}
-                      {item.type === 'event' && (item.status === 'Approved' || item.status === 'Proof Pending') && (
+                      {(item.status === 'Approved' || item.status === 'Proof Pending') && (
                         <span className="font-medium text-accent-600"> · Open to upload proof</span>
                       )}
                     </p>

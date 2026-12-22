@@ -12,9 +12,8 @@ import type { RequestStatus } from '@shared/types';
 
 interface AdminRequestItem {
   id: string;
-  request_type: 'event' | 'medical';
+  request_type: 'event';
   event_name?: string;
-  reason?: string;
   status: RequestStatus;
   student_name?: string;
   created_at: string;
@@ -56,13 +55,13 @@ export function AllRequests() {
     <div className="space-y-4">
       <header className="border-b border-line pb-5">
         <h1 className="page-title">All requests</h1>
-        <p className="page-sub">Every event permission and medical leave, across all departments.</p>
+        <p className="page-sub">Every event permission request, across all departments.</p>
       </header>
 
       <div className="flex flex-wrap gap-2">
         <div className="flex-1">
           <Input
-            placeholder="Search by event name or reason"
+            placeholder="Search by event name"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search requests"
@@ -99,18 +98,18 @@ export function AllRequests() {
           <ul className="divide-y divide-line border border-line bg-card shadow-dossier">
             {allItems.map((item) => {
               const { variant, label, icon } = statusBadgeVariant(item.status);
-              const title = item.request_type === 'event' ? item.event_name : item.reason;
+              const title = item.event_name;
               return (
-                <li key={`${item.request_type}-${item.id}`}>
+                <li key={item.id}>
                   <Link
-                    to={item.request_type === 'event' ? `/event/${item.id}` : `/medical/${item.id}`}
+                    to={`/event/${item.id}`}
                     className="block px-5 py-4 transition-colors hover:bg-muted/40"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{title}</p>
                         <p className="text-xs text-muted-foreground">
-                          {item.request_type === 'event' ? 'Event' : 'Medical'} · {item.student_name || 'Unknown'} ·{' '}
+                          Event · {item.student_name || 'Unknown'} ·{' '}
                           {formatDate(item.created_at)}
                         </p>
                       </div>

@@ -11,15 +11,15 @@ export default defineConfig({
       '@shared': path.resolve(__dirname, '../shared/src')
     }
   },
-  optimizeDeps: {
-    include: ['framer-motion', '@supabase/supabase-js', 'zod']
-  },
   build: {
     rollupOptions: {
       output: {
+        // Stable vendor chunks are cached across deploys. Large optional
+        // libraries (xlsx, pdf-lib, qrcode, pdfjs) stay in their lazy pages.
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
           query: ['@tanstack/react-query'],
+          supabase: ['@supabase/supabase-js'],
           forms: ['react-hook-form', '@hookform/resolvers', 'zod']
         }
       }

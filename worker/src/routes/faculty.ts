@@ -99,29 +99,17 @@ faculty.get('/students/:id', requireAuth, requireRole('faculty', 'admin'), async
     return errorResponse(c, 403, 'FORBIDDEN', 'This student is not assigned to you.');
   }
 
-  const [events, medicals] = await Promise.all([
-    supabase
-      .from('event_requests')
-      .select('id, event_name, status, created_at')
-      .eq('student_id', id)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false })
-      .limit(10),
-    supabase
-      .from('medical_requests')
-      .select('id, reason, status, created_at')
-      .eq('student_id', id)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false })
-      .limit(10)
-  ]);
+  const { data: events } = await supabase
+    .from('event_requests')
+    .select('id, event_name, status, created_at')
+    .eq('student_id', id)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .limit(10);
 
   return c.json({
     student: data,
-    requests: [
-      ...(events.data || []).map((r) => ({ ...r, requestType: 'event' as const })),
-      ...(medicals.data || []).map((r) => ({ ...r, requestType: 'medical' as const }))
-    ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    requests: (events || []).map((r) => ({ ...r, requestType: 'event' as const }))
   });
 });
 

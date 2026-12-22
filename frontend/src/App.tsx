@@ -1,13 +1,40 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { useAuth } from './hooks/useAuth';
 import { AppShell } from './components/layout/AppShell';
-import { Skeleton } from './components/common/Skeleton';
+import { AppLoading, AuthErrorState } from './components/common/Loading';
+import type { UserRole } from '@shared/types';
 
 // Pages load on first visit, so the login page downloads only what it needs.
-const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) =>
-  lazy(() => load().then((m) => ({ default: m[name] })));
+// A stale chunk after a new deploy triggers one reload instead of a dead page.
+const CHUNK_RELOAD_KEY = 'ciie-chunk-reload';
+
+const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
+  lazy(() =>
+    load()
+      .then((m) => {
+        try {
+          sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+        } catch {
+          // Storage is optional.
+        }
+        return { default: m[name] };
+      })
+      .catch((err) => {
+        let alreadyReloaded = false;
+        try {
+          alreadyReloaded = sessionStorage.getItem(CHUNK_RELOAD_KEY) === '1';
+          if (!alreadyReloaded) sessionStorage.setItem(CHUNK_RELOAD_KEY, '1');
+        } catch {
+          // Storage is optional.
+        }
+        if (!alreadyReloaded) {
+          window.location.reload();
+          return new Promise<never>(() => undefined);
+        }
+        throw err;
+      })
+  );
 
 const LoginPage = page(() => import('./pages/Login'), 'LoginPage');
 const SignupPage = page(() => import('./pages/Signup'), 'SignupPage');
@@ -16,9 +43,10 @@ const ForgotPasswordPage = page(() => import('./pages/ResetPassword'), 'ForgotPa
 const ErrorPage = page(() => import('./pages/ErrorPage'), 'ErrorPage');
 const StudentDashboard = page(() => import('./pages/student/Dashboard'), 'StudentDashboard');
 const NewEventRequest = page(() => import('./pages/student/NewEventRequest'), 'NewEventRequest');
-const NewMedicalLeave = page(() => import('./pages/student/NewMedicalLeave'), 'NewMedicalLeave');
 const RequestDetailPage = page(() => import('./pages/student/RequestDetail'), 'RequestDetailPage');
 const HistoryPage = page(() => import('./pages/student/History'), 'HistoryPage');
+const EventsPage = page(() => import('./pages/events/Events'), 'EventsPage');
+const EventDetailPage = page(() => import('./pages/events/EventDetail'), 'EventDetailPage');
 const ReviewQueue = page(() => import('./pages/faculty/ReviewQueue'), 'ReviewQueue');
 const MyDecisions = page(() => import('./pages/faculty/MyDecisions'), 'MyDecisions');
 const MyStudents = page(() => import('./pages/faculty/MyStudents'), 'MyStudents');
@@ -27,35 +55,46 @@ const AllRequests = page(() => import('./pages/admin/AllRequests'), 'AllRequests
 const ImportStudents = page(() => import('./pages/admin/ImportStudents'), 'ImportStudents');
 const ApprovalSetup = page(() => import('./pages/admin/ApprovalSetup'), 'ApprovalSetup');
 const AuditLog = page(() => import('./pages/admin/AuditLog'), 'AuditLog');
+const ManageEvents = page(() => import('./pages/admin/ManageEvents'), 'ManageEvents');
+const EventEditor = page(() => import('./pages/admin/EventEditor'), 'EventEditor');
+const FacultyPermissions = page(() => import('./pages/admin/FacultyPermissions'), 'FacultyPermissions');
 const MfaChallengePage = page(() => import('./pages/MfaChallenge'), 'MfaChallengePage');
 const PasswordSetupPage = page(() => import('./pages/onboarding/PasswordSetup'), 'PasswordSetupPage');
 const MfaSetupPage = page(() => import('./pages/onboarding/MfaSetup'), 'MfaSetupPage');
 
-function PageWrapper({ children }: { children: React.ReactNode }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: 'easeOut' }}
-    >
-      {children}
-    </motion.div>
-  );
+function PageWrapper({ children }: { children: ReactNode }) {
+  return <div className="animate-[fade-in_0.16s_ease-out] motion-reduce:animate-none">{children}</div>;
 }
 
-function AuthGuard({ children, role }: { children: React.ReactNode; role?: 'student' | 'faculty' | 'admin' }) {
-  const { profile, loading } = useAuth();
+function roleRedirect(role: string): string {
+  switch (role) {
+    case 'student':
+      return '/dashboard';
+    case 'faculty':
+      return '/faculty/queue';
+    case 'admin':
+      return '/admin/users';
+    default:
+      return '/dashboard';
+  }
+}
+
+function HomeRedirect() {
+  const { profile, status, error, retry } = useAuth();
+  if (status === 'initialising') return <AppLoading label="Checking your session…" />;
+  if (status === 'error') return <AuthErrorState message={error} onRetry={retry} />;
+  if (profile) return <Navigate to={roleRedirect(profile.role)} replace />;
+  return <Navigate to="/login" replace />;
+}
+
+function AuthGuard({ children, roles }: { children: ReactNode; roles?: UserRole[] }) {
+  const { profile, status, error, retry } = useAuth();
   const location = useLocation();
 
-  if (loading) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Skeleton className="h-6 w-40" />
-      </div>
-    );
-  }
+  if (status === 'initialising') return <AppLoading label="Checking your session…" />;
+  if (status === 'error') return <AuthErrorState message={error} onRetry={retry} />;
 
-  if (!profile) {
+  if (status !== 'authenticated' || !profile) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
@@ -72,45 +111,27 @@ function AuthGuard({ children, role }: { children: React.ReactNode; role?: 'stud
     }
   }
 
-  if (role && profile.role !== role) {
-    // Redirect to the correct dashboard for this role
+  if (roles && !roles.includes(profile.role)) {
     return <Navigate to={roleRedirect(profile.role)} replace />;
   }
 
   return <>{children}</>;
 }
 
-function roleRedirect(role: string): string {
-  switch (role) {
-    case 'student':
-      return '/dashboard';
-    case 'faculty':
-      return '/faculty/queue';
-    case 'admin':
-      return '/admin/users';
-    default:
-      return '/dashboard';
-  }
-}
-
 export default function App() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-[60vh] items-center justify-center">
-          <Skeleton className="h-6 w-40" />
-        </div>
-      }
-    >
+    <Suspense fallback={<AppLoading />}>
       <Routes>
+        <Route path="/" element={<HomeRedirect />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ForgotPasswordPage />} />
         <Route path="/mfa" element={<MfaChallengePage />} />
         <Route path="/onboarding/password" element={<PasswordSetupPage />} />
         <Route path="/onboarding/mfa" element={<MfaSetupPage />} />
 
-        {/* Any signed-in role */}
+        {/* Any signed-in role: profile, events discovery and request details */}
         <Route
           element={
             <AuthGuard>
@@ -119,28 +140,28 @@ export default function App() {
           }
         >
           <Route path="/profile" element={<PageWrapper><ProfilePage /></PageWrapper>} />
+          <Route path="/events" element={<PageWrapper><EventsPage /></PageWrapper>} />
+          <Route path="/events/:eventId" element={<PageWrapper><EventDetailPage /></PageWrapper>} />
+          <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
         </Route>
 
         {/* Student */}
         <Route
           element={
-            <AuthGuard role="student">
+            <AuthGuard roles={['student']}>
               <AppShell />
             </AuthGuard>
           }
         >
           <Route path="/dashboard" element={<PageWrapper><StudentDashboard /></PageWrapper>} />
           <Route path="/new-event" element={<PageWrapper><NewEventRequest /></PageWrapper>} />
-          <Route path="/new-medical" element={<PageWrapper><NewMedicalLeave /></PageWrapper>} />
           <Route path="/history" element={<PageWrapper><HistoryPage /></PageWrapper>} />
-          <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
-          <Route path="/medical/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
         </Route>
 
         {/* Faculty */}
         <Route
           element={
-            <AuthGuard role="faculty">
+            <AuthGuard roles={['faculty']}>
               <AppShell />
             </AuthGuard>
           }
@@ -148,14 +169,26 @@ export default function App() {
           <Route path="/faculty/queue" element={<PageWrapper><ReviewQueue /></PageWrapper>} />
           <Route path="/faculty/students" element={<PageWrapper><MyStudents /></PageWrapper>} />
           <Route path="/faculty/decided" element={<PageWrapper><MyDecisions /></PageWrapper>} />
-          <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
-          <Route path="/medical/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
+        </Route>
+
+        {/* Faculty with permissions and Admins: event management + permissions */}
+        <Route
+          element={
+            <AuthGuard roles={['faculty', 'admin']}>
+              <AppShell />
+            </AuthGuard>
+          }
+        >
+          <Route path="/admin/events" element={<PageWrapper><ManageEvents /></PageWrapper>} />
+          <Route path="/admin/events/new" element={<PageWrapper><EventEditor /></PageWrapper>} />
+          <Route path="/admin/events/:eventId" element={<PageWrapper><EventEditor /></PageWrapper>} />
+          <Route path="/admin/permissions" element={<PageWrapper><FacultyPermissions /></PageWrapper>} />
         </Route>
 
         {/* Admin */}
         <Route
           element={
-            <AuthGuard role="admin">
+            <AuthGuard roles={['admin']}>
               <AppShell />
             </AuthGuard>
           }
@@ -165,11 +198,8 @@ export default function App() {
           <Route path="/admin/audit" element={<PageWrapper><AuditLog /></PageWrapper>} />
           <Route path="/admin/import" element={<PageWrapper><ImportStudents /></PageWrapper>} />
           <Route path="/admin/settings" element={<PageWrapper><ApprovalSetup /></PageWrapper>} />
-          <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
-          <Route path="/medical/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
         </Route>
 
-        {/* Fallback */}
         <Route path="*" element={<ErrorPage />} />
       </Routes>
     </Suspense>

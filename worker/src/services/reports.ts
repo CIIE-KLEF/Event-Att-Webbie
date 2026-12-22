@@ -42,6 +42,7 @@ export async function approvalRows(env: Env, approverId?: string) {
   let query = supabase
     .from('approvals')
     .select('request_type, request_id, approver_id, approver_role, decision, comment, decided_at')
+    .eq('request_type', 'event')
     .order('decided_at', { ascending: false })
     .limit(REPORT_LIMIT);
   if (approverId) query = query.eq('approver_id', approverId);
@@ -49,19 +50,13 @@ export async function approvalRows(env: Env, approverId?: string) {
   const rows = (data || []) as Array<Record<string, string | null>>;
   if (rows.length === 0) return [];
 
-  const eventIds = rows.filter((r) => r.request_type === 'event').map((r) => r.request_id as string);
-  const medicalIds = rows.filter((r) => r.request_type === 'medical').map((r) => r.request_id as string);
-  const [ev, med] = await Promise.all([
-    eventIds.length
-      ? supabase.from('event_requests').select('id, event_name, student_id, status').in('id', eventIds)
-      : Promise.resolve({ data: [] as Array<Record<string, string>> }),
-    medicalIds.length
-      ? supabase.from('medical_requests').select('id, reason, student_id, status').in('id', medicalIds)
-      : Promise.resolve({ data: [] as Array<Record<string, string>> })
-  ]);
+  const eventIds = [...new Set(rows.map((r) => r.request_id as string))];
+  const { data: ev } = await supabase
+    .from('event_requests')
+    .select('id, event_name, student_id, status')
+    .in('id', eventIds);
   const requests = new Map<string, { title: string; student_id: string; status: string }>();
-  for (const r of ev.data || []) requests.set(r.id, { title: r.event_name, student_id: r.student_id, status: r.status });
-  for (const r of med.data || []) requests.set(r.id, { title: r.reason, student_id: r.student_id, status: r.status });
+  for (const r of ev || []) requests.set(r.id, { title: r.event_name, student_id: r.student_id, status: r.status });
 
   const studentIds = [...new Set([...requests.values()].map((r) => r.student_id))];
   const people = new Map<string, string>();
@@ -75,7 +70,7 @@ export async function approvalRows(env: Env, approverId?: string) {
   return rows.map((r) => {
     const req = requests.get(r.request_id as string);
     return {
-      'Request type': r.request_type === 'event' ? 'Event permission' : 'Medical leave',
+      'Request type': 'Event permission',
       'Request': req?.title || '',
       'Student': req ? people.get(req.student_id) || '' : '',
       'Request status': req?.status || '',

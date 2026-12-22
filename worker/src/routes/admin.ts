@@ -158,6 +158,29 @@ admin.patch(
       return errorResponse(c, 404, 'USER_NOT_FOUND', 'User not found.');
     }
 
+    // Administrators cannot raise or lower their own role or status.
+    if (userId === adminUser.id) {
+      if (body.role !== undefined && body.role !== existing.role) {
+        return errorResponse(c, 400, 'SELF_CHANGE', 'You cannot change your own role.');
+      }
+      if (body.status !== undefined && body.status !== existing.status) {
+        return errorResponse(c, 400, 'SELF_CHANGE', 'You cannot change your own account status.');
+      }
+    }
+
+    // Keep at least one active administrator when another admin is changed.
+    if (existing.role === 'admin' && ((body.role && body.role !== 'admin') || body.status === 'deactivated')) {
+      const { count } = await supabase
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', 'admin')
+        .eq('status', 'active')
+        .neq('id', userId);
+      if (!count) {
+        return errorResponse(c, 400, 'LAST_ADMIN', 'The portal needs at least one active administrator.');
+      }
+    }
+
     const updates: Record<string, unknown> = {
       updated_at: new Date().toISOString()
     };
@@ -290,7 +313,7 @@ admin.get(
     const entity = c.req.param('entity');
     const supabase = getSupabase(c.env);
 
-    if (['event_requests', 'medical_requests', 'audit_logs', 'profiles'].includes(entity)) {
+    if (['event_requests', 'events', 'event_audit_logs', 'audit_logs', 'profiles'].includes(entity)) {
       const { data, error } = await supabase.from(entity).select('*').limit(5000);
       if (error) {
         return errorResponse(c, 500, 'EXPORT_FAILED', 'Could not generate export.');
@@ -327,7 +350,7 @@ admin.get(
       return c.text(csv);
     }
 
-    return errorResponse(c, 400, 'INVALID_ENTITY', 'Unsupported export entity. Supported: event_requests, medical_requests, audit_logs, profiles.');
+    return errorResponse(c, 400, 'INVALID_ENTITY', 'Unsupported export entity. Supported: event_requests, events, event_audit_logs, audit_logs, profiles.');
   }
 );
 

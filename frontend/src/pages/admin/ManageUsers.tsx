@@ -12,6 +12,7 @@ import { Badge } from '../../components/ui/badge';
 import type { Profile, UserRole, UserStatus } from '@shared/types';
 import { designationLabel } from '@shared/types';
 import { groupByYearAndTeam } from '../../lib/studentGroups';
+import { useAuth } from '../../hooks/useAuth';
 
 interface UserItem extends Profile {
   status: UserStatus;
@@ -44,6 +45,7 @@ const emptyEdit = {
 };
 
 export function ManageUsers() {
+  const { profile: me } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'all' | 'groups'>('all');
@@ -519,13 +521,17 @@ export function ManageUsers() {
                 <select
                   id="edit-role"
                   value={form.role}
+                  disabled={editing?.id === me?.id}
                   onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
-                  className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
+                  className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm disabled:opacity-60"
                 >
                   <option value="student">Student</option>
                   <option value="faculty">Faculty</option>
                   <option value="admin">Admin</option>
                 </select>
+                {editing?.id === me?.id && (
+                  <p className="mt-1 text-[11.5px] text-muted-foreground">You cannot change your own role.</p>
+                )}
               </div>
               <div>
                 <label htmlFor="edit-designation" className="label">Designation</label>

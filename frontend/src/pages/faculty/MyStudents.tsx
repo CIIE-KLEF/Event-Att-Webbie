@@ -17,9 +17,8 @@ interface StudentDetail {
   student: AssignedStudent;
   requests: Array<{
     id: string;
-    requestType: 'event' | 'medical';
+    requestType: 'event';
     event_name?: string;
-    reason?: string;
     status: string;
     created_at: string;
   }>;
@@ -248,7 +247,7 @@ export function MyStudents() {
                         {detailQuery.data.requests.map((r) => (
                           <li key={`${r.requestType}-${r.id}`} className="px-3 py-2 text-[13px]">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span>{r.requestType === 'event' ? r.event_name : r.reason}</span>
+                              <span>{r.event_name}</span>
                               <span className="text-xs text-muted-foreground">{r.status}</span>
                             </div>
                             <p className="text-[11.5px] text-muted-foreground">{formatDateTime(r.created_at)}</p>

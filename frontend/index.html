@@ -3,21 +3,63 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Student Requests &amp; Permissions · KL MDI&E</title>
-    <meta name="description" content="Student requests and permissions portal, MDIE department, KL University" />
+    <title>Student Requests &amp; Permissions · KL MDI&amp;E</title>
+    <meta name="description" content="CIIE Student Portal: event permissions, approvals and events management, MDIE department, KL University" />
+    <meta name="theme-color" content="#f7f9fc" />
     <link rel="icon" type="image/webp" href="/logo.webp" />
+    <link rel="preload" href="/fonts/public-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin />
     <script>
-      // Theme flash prevention
+      // Theme flash prevention. Light mode is the default. Night mode applies only when chosen.
       (function () {
-        // Light mode is the default. Night mode applies only when chosen.
-        if (localStorage.theme === 'dark') {
-          document.documentElement.classList.add('dark');
-        }
+        try {
+          if (localStorage.theme === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
       })();
     </script>
+    <style>
+      /* Critical first-paint styles. The page shows this branded loader before any JavaScript runs. */
+      html, body { margin: 0; background: #f7f9fc; color: #1e293b; }
+      html.dark, html.dark body { background: #0f141b; color: #e9ebe6; }
+      #root { min-height: 100vh; }
+      .boot {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        text-align: center;
+        font-family: 'Public Sans', system-ui, 'Segoe UI', sans-serif;
+      }
+      .boot img { height: 44px; width: auto; }
+      .boot-title { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-size: 18px; font-weight: 500; letter-spacing: -0.015em; }
+      .boot-sub { margin: 0; font-size: 12px; color: #64748b; }
+      .boot-bar { width: 148px; height: 3px; overflow: hidden; background: #e2e8f0; border-radius: 2px; }
+      .boot-bar span { display: block; width: 40%; height: 100%; background: #8c2130; animation: boot-slide 1.1s ease-in-out infinite; }
+      html.dark .boot-sub { color: #9ca8b4; }
+      html.dark .boot-bar { background: #2c3846; }
+      @keyframes boot-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+      @media (prefers-reduced-motion: reduce) { .boot-bar span { animation: none; width: 100%; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" role="status" aria-live="polite">
+        <img src="/logo.webp" alt="KL MDI&amp;E" width="44" height="44" />
+        <p class="boot-title">Student Requests &amp; Permissions</p>
+        <p class="boot-sub">MDIE department, KL University</p>
+        <div class="boot-bar" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
+    <noscript>
+      <p style="text-align: center; padding: 24px; font-family: system-ui, sans-serif">
+        This portal needs JavaScript. Turn it on in your browser and reload the page.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -27,7 +27,6 @@ bucket_name = "ciie-private-documents"
 ENVIRONMENT = "production"
 FEATURE_EMAIL_NOTIFICATIONS = "false"
 FEATURE_MALWARE_SCANNER = "false"
-FEATURE_SINGLE_REJECTION_REJECTS = "true"
 # Comma-separated list, e.g. "ciie.edu.in,gmail.com". Subdomains are allowed.
 ALLOWED_SELF_SIGNUP_DOMAIN = "kluniversity.in,ciie.edu.in,gmail.com"
 FEATURE_STUDENT_SELF_SIGNUP = "true"

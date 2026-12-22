@@ -12,9 +12,8 @@ import { DownloadExcel } from '../../components/common/DownloadExcel';
 
 interface DecidedItem {
   id: string;
-  request_type: 'event' | 'medical';
+  request_type: 'event';
   event_name?: string;
-  reason?: string;
   status: RequestStatus;
   student_name?: string;
   created_at: string;
@@ -89,18 +88,18 @@ export function MyDecisions() {
         {allItems.map((item) => {
           const myApproval = (item.approvals || []).find((a) => a.approver_id === profile?.id);
           const { variant, label, icon } = statusBadgeVariant(item.status);
-          const title = item.request_type === 'event' ? item.event_name : item.reason;
+          const title = item.event_name;
           return (
-            <li key={`${item.request_type}-${item.id}`}>
+            <li key={item.id}>
               <Link
-                to={item.request_type === 'event' ? `/event/${item.id}` : `/medical/${item.id}`}
+                to={`/event/${item.id}`}
                 className="block px-5 py-4 transition-colors hover:bg-muted/40"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{title}</p>
                     <p className="text-xs text-muted-foreground">
-                      {item.request_type === 'event' ? 'Event' : 'Medical'} · {item.student_name || 'Student'}
+                      Event · {item.student_name || 'Student'}
                     </p>
                     {myApproval && (
                       <p className="mt-1 text-xs">
