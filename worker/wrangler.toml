@@ -30,8 +30,8 @@ FEATURE_MALWARE_SCANNER = "false"
 # Comma-separated list, e.g. "ciie.edu.in,gmail.com". Subdomains are allowed.
 ALLOWED_SELF_SIGNUP_DOMAIN = "kluniversity.in,ciie.edu.in,gmail.com"
 FEATURE_STUDENT_SELF_SIGNUP = "true"
-CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174,https://ciie-portal-2qg.pages.dev"
-APP_URL = "https://ciie-portal-2qg.pages.dev"
+CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174,https://ciie-portal.pages.dev,https://ciie-portal-2qg.pages.dev"
+APP_URL = "https://ciie-portal.pages.dev"
 
 # Secrets are set with `wrangler secret put <NAME>` (or worker/.dev.vars locally):
 # SUPABASE_URL
