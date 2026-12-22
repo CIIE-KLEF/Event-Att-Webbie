@@ -13,6 +13,7 @@ import facultyRoutes from './routes/faculty';
 import importRoutes from './routes/import';
 import { requireAuth, requireOnboarding } from './middleware/auth';
 import { getSupabase } from './services/db';
+import { sendProofReminders } from './services/proofReminder';
 import type { Env } from './config';
 
 export { RateLimiter } from './services/rateLimiter';
@@ -73,5 +74,9 @@ app.onError((err, c) => {
 export default {
   fetch: (request: Request, env: Env, ctx: ExecutionContext) => {
     return app.fetch(request, env, ctx);
+  },
+  // Daily cron (see [triggers] in wrangler.toml).
+  scheduled: (_event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
+    ctx.waitUntil(sendProofReminders(env).then((r) => console.log(`[proof-reminder] sent ${r.sent}, skipped ${r.skipped}`)));
   }
 };
