@@ -11,6 +11,7 @@ import { PasswordInput } from '../components/ui/password-input';
 import { Captcha, type CaptchaHandle } from '../components/common/Captcha';
 import { AuthShell } from '../components/layout/AuthShell';
 import { ApiRequestError, request } from '../lib/api';
+import { roleHome } from '../lib/roles';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid institutional email address'),
@@ -67,7 +68,7 @@ export function LoginPage() {
         });
         sessionStorage.setItem('mfaToken', ok.mfaToken);
         sessionStorage.removeItem('mfaTicket');
-        window.location.href = '/dashboard';
+        window.location.href = roleHome(result.role);
         return;
       }
 
@@ -87,7 +88,7 @@ export function LoginPage() {
       }
 
       toast.success('Signed in successfully.');
-      navigate('/dashboard', { replace: true });
+      navigate(roleHome(result.role), { replace: true });
     } catch (err) {
       const message =
         err instanceof ApiRequestError

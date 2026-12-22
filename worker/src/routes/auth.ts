@@ -98,6 +98,7 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
   }
 
   const base = {
+    role: profile.role as 'student' | 'faculty' | 'admin',
     accessToken: data.session.access_token,
     refreshToken: data.session.refresh_token,
     expiresAt: data.session.expires_at,

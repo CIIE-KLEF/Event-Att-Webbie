@@ -5,8 +5,11 @@ import { request, ApiRequestError } from '../lib/api';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { AuthShell } from '../components/layout/AuthShell';
+import { useAuth } from '../hooks/useAuth';
+import { roleHome } from '../lib/roles';
 
 export function MfaChallengePage() {
+  const { profile } = useAuth();
   const ticket = sessionStorage.getItem('mfaTicket') || '';
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -26,7 +29,7 @@ export function MfaChallengePage() {
       });
       sessionStorage.setItem('mfaToken', result.mfaToken);
       sessionStorage.removeItem('mfaTicket');
-      window.location.href = '/dashboard';
+      window.location.href = roleHome(profile?.role);
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : 'Verification failed.');
     } finally {

@@ -319,8 +319,8 @@ function NoPermission() {
         <p className="mt-1 text-sm text-muted-foreground">
           Event management needs the <code>events.view</code> permission. Ask an administrator to grant it to you.
         </p>
-        <Link to="/dashboard" className="mt-4 inline-block">
-          <Button size="sm" variant="outline">Back to dashboard</Button>
+        <Link to="/" className="mt-4 inline-block">
+          <Button size="sm" variant="outline">Back to home page</Button>
         </Link>
       </CardContent>
     </Card>

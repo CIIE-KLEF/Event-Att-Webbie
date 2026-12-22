@@ -12,12 +12,12 @@ export function ErrorPage() {
           The address does not match a page in the portal. Your saved drafts are untouched.
         </p>
         <div className="mt-7 flex justify-center gap-2">
-          <Link to="/dashboard">
-            <Button>Go to dashboard</Button>
+          <Link to="/">
+            <Button>Go to home page</Button>
           </Link>
-          <Button variant="outline" onClick={() => window.location.reload()}>
-            Reload
-          </Button>
+          <Link to="/login">
+            <Button variant="outline">Sign in</Button>
+          </Link>
         </div>
       </div>
     </div>

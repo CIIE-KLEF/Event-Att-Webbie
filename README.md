@@ -34,6 +34,7 @@ administrators and individually authorised faculty.
 
 | Role | Dashboard | Entry route |
 |---|---|---|
+| Visitor | Public landing page at `/` (no automatic redirect; shows Sign in, Create account, or Open dashboard when signed in) | `/` |
 | Student | Student dashboard, request workflow, Events | `/dashboard`, `/new-request`, `/history`, `/events` |
 | Faculty | Review queue, my decisions, my students, permitted event tools | `/faculty/queue`, `/faculty/decisions`, `/faculty/students` |
 | Admin | All requests, users, approval setup, audit log, import, events, permissions | `/admin/...` |

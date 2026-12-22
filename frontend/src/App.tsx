@@ -4,6 +4,7 @@ import { useAuth } from './hooks/useAuth';
 import { AppShell } from './components/layout/AppShell';
 import { AppLoading, AuthErrorState } from './components/common/Loading';
 import type { UserRole } from '@shared/types';
+import { roleHome } from './lib/roles';
 
 // Pages load on first visit, so the login page downloads only what it needs.
 // A stale chunk after a new deploy triggers one reload instead of a dead page.
@@ -36,6 +37,7 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, n
       })
   );
 
+const LandingPage = page(() => import('./pages/Landing'), 'LandingPage');
 const LoginPage = page(() => import('./pages/Login'), 'LoginPage');
 const SignupPage = page(() => import('./pages/Signup'), 'SignupPage');
 const ProfilePage = page(() => import('./pages/Profile'), 'ProfilePage');
@@ -66,26 +68,7 @@ function PageWrapper({ children }: { children: ReactNode }) {
   return <div className="animate-[fade-in_0.16s_ease-out] motion-reduce:animate-none">{children}</div>;
 }
 
-function roleRedirect(role: string): string {
-  switch (role) {
-    case 'student':
-      return '/dashboard';
-    case 'faculty':
-      return '/faculty/queue';
-    case 'admin':
-      return '/admin/users';
-    default:
-      return '/dashboard';
-  }
-}
-
-function HomeRedirect() {
-  const { profile, status, error, retry } = useAuth();
-  if (status === 'initialising') return <AppLoading label="Checking your session…" />;
-  if (status === 'error') return <AuthErrorState message={error} onRetry={retry} />;
-  if (profile) return <Navigate to={roleRedirect(profile.role)} replace />;
-  return <Navigate to="/login" replace />;
-}
+const roleRedirect = roleHome;
 
 function AuthGuard({ children, roles }: { children: ReactNode; roles?: UserRole[] }) {
   const { profile, status, error, retry } = useAuth();
@@ -122,7 +105,7 @@ export default function App() {
   return (
     <Suspense fallback={<AppLoading />}>
       <Routes>
-        <Route path="/" element={<HomeRedirect />} />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

@@ -9,6 +9,7 @@ export interface AuthUser {
 }
 
 export interface LoginResult {
+  role?: 'student' | 'faculty' | 'admin';
   onboardingRequired?: 'password' | 'mfa';
   mfaRequired?: boolean;
   mfaTicket?: string;
