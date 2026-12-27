@@ -12,6 +12,8 @@ import { useAuth } from '../../hooks/useAuth';
 import {
   PERMISSION_KEYS,
   PERMISSION_LABELS,
+  PERMISSION_GROUPS,
+  ADMIN_ONLY_PERMISSIONS,
   designationLabel,
   type FacultyPermission,
   type PermissionKey
@@ -28,10 +30,17 @@ interface FacultyRow {
   permissions: PermissionKey[];
 }
 
-const ADMIN_ONLY: PermissionKey[] = ['faculty.permissions.manage', 'admin.accounts.manage'];
+const ADMIN_ONLY = ADMIN_ONLY_PERMISSIONS;
 
 const sameSet = (a: PermissionKey[], b: PermissionKey[]) =>
   a.length === b.length && a.every((k) => b.includes(k));
+
+// Short label for a group of granted permissions, so the card stays compact.
+const GROUP_SHORT: Record<string, string> = {
+  events: 'Events',
+  accounts: 'Accounts',
+  logs: 'Logs'
+};
 
 export function FacultyPermissions() {
   const { profile } = useAuth();
@@ -169,11 +178,17 @@ export function FacultyPermissions() {
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {person.permissions.length === 0 ? (
-                          <span className="text-[12px] text-muted-foreground">No event permissions assigned</span>
+                          <span className="text-[12px] text-muted-foreground">No permissions assigned</span>
                         ) : (
-                          person.permissions.map((key) => (
-                            <Badge key={key} variant="default">{key}</Badge>
-                          ))
+                          PERMISSION_GROUPS.map((group) => {
+                            const count = group.keys.filter((key) => person.permissions.includes(key)).length;
+                            if (count === 0) return null;
+                            return (
+                              <Badge key={group.id} variant="default">
+                                {GROUP_SHORT[group.id] || group.label} · {count}/{group.keys.length}
+                              </Badge>
+                            );
+                          })
                         )}
                       </div>
                     </div>
@@ -196,49 +211,56 @@ export function FacultyPermissions() {
                       {isSelf && (
                         <p className="text-[12.5px] font-medium text-warning">You cannot change your own permissions.</p>
                       )}
-                      <fieldset disabled={isSelf} className="space-y-2">
+                      <fieldset disabled={isSelf} className="space-y-4">
                         <legend className="mb-1 text-[12.5px] font-semibold">Permissions for {person.name}</legend>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {PERMISSION_KEYS.map((key) => {
-                            const checked = effective.includes(key);
-                            const locked = !isAdmin && ADMIN_ONLY.includes(key);
-                            return (
-                              <label
-                                key={key}
-                                className={
-                                  locked
-                                    ? 'flex items-start gap-2 border border-line bg-muted/40 p-2.5 text-[13px] opacity-70'
-                                    : 'flex items-start gap-2 border border-line p-2.5 text-[13px] hover:bg-muted/30'
-                                }
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  disabled={isSelf || locked}
-                                  onChange={(e) => {
-                                    const next = e.target.checked
-                                      ? [...effective, key]
-                                      : effective.filter((k) => k !== key);
-                                    setDrafts((prev) => ({
-                                      ...prev,
-                                      [person.id]: PERMISSION_KEYS.filter((k) => next.includes(k))
-                                    }));
-                                  }}
-                                  className="mt-0.5"
-                                />
-                                <span>
-                                  <span className="block font-medium">{PERMISSION_LABELS[key]}</span>
-                                  <span className="block font-mono text-[11px] text-muted-foreground">{key}</span>
-                                  {locked && (
-                                    <span className="block text-[11px] text-muted-foreground">
-                                      Only an administrator can change this permission.
+                        {PERMISSION_GROUPS.map((group) => (
+                          <section key={group.id} className="border border-line">
+                            <div className="border-b border-line bg-muted/40 px-3 py-2">
+                              <p className="text-[13px] font-semibold">{group.label}</p>
+                              <p className="text-[11.5px] text-muted-foreground">{group.description}</p>
+                            </div>
+                            <div className="grid gap-2 p-3 sm:grid-cols-2">
+                              {group.keys.map((key) => {
+                                const checked = effective.includes(key);
+                                const locked = !isAdmin && ADMIN_ONLY.includes(key);
+                                return (
+                                  <label
+                                    key={key}
+                                    className={
+                                      locked
+                                        ? 'flex items-start gap-2 border border-line bg-muted/40 p-2 text-[12.5px] opacity-70'
+                                        : 'flex items-start gap-2 border border-line p-2 text-[12.5px] hover:bg-muted/30'
+                                    }
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={isSelf || locked}
+                                      onChange={(e) => {
+                                        const next = e.target.checked
+                                          ? [...effective, key]
+                                          : effective.filter((k) => k !== key);
+                                        setDrafts((prev) => ({
+                                          ...prev,
+                                          [person.id]: PERMISSION_KEYS.filter((k) => next.includes(k))
+                                        }));
+                                      }}
+                                      className="mt-0.5"
+                                    />
+                                    <span>
+                                      <span className="block font-medium">{PERMISSION_LABELS[key]}</span>
+                                      {locked && (
+                                        <span className="block text-[11px] text-muted-foreground">
+                                          Only an administrator can change this.
+                                        </span>
+                                      )}
                                     </span>
-                                  )}
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </section>
+                        ))}
                       </fieldset>
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
@@ -287,7 +309,7 @@ export function FacultyPermissions() {
                   <p className="font-semibold text-success">Grant:</p>
                   <ul className="mt-1 space-y-0.5">
                     {pendingChanges.added.map((k) => (
-                      <li key={k}>+ {PERMISSION_LABELS[k]} <span className="font-mono text-[11px] text-muted-foreground">({k})</span></li>
+                      <li key={k}>+ {PERMISSION_LABELS[k]}</li>
                     ))}
                   </ul>
                 </div>
@@ -297,7 +319,7 @@ export function FacultyPermissions() {
                   <p className="font-semibold text-danger">Revoke:</p>
                   <ul className="mt-1 space-y-0.5">
                     {pendingChanges.removed.map((k) => (
-                      <li key={k}>− {PERMISSION_LABELS[k]} <span className="font-mono text-[11px] text-muted-foreground">({k})</span></li>
+                      <li key={k}>− {PERMISSION_LABELS[k]}</li>
                     ))}
                   </ul>
                 </div>
@@ -343,7 +365,7 @@ function PermissionHistory({ facultyId }: { facultyId: string }) {
               <Badge variant={row.revoked_at ? 'destructive' : 'success'}>
                 {row.revoked_at ? 'Revoked' : 'Granted'}
               </Badge>
-              <span className="font-medium">{row.permission_key}</span>
+              <span className="font-medium">{PERMISSION_LABELS[row.permission_key] || row.permission_key}</span>
               <span className="text-muted-foreground">
                 {row.revoked_at
                   ? `${new Date(row.granted_at).toLocaleString('en-IN')} → revoked ${new Date(row.revoked_at).toLocaleString('en-IN')}`

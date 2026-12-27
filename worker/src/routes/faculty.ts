@@ -5,7 +5,7 @@ import { getSupabase } from '../services/db';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import { logAudit } from '../services/audit';
-import { historyCount } from '../services/removal';
+import { removePerson } from '../services/removal';
 import { studentRows, approvalRows } from '../services/reports';
 import type { Env } from '../config';
 
@@ -133,17 +133,13 @@ faculty.delete('/students/:id', requireAuth, requireRole('faculty', 'admin'), as
     return errorResponse(c, 403, 'FORBIDDEN', 'This student is not assigned to you.');
   }
 
-  const used = await historyCount(supabase, id);
-  if (used > 0) {
-    return errorResponse(c, 409, 'HAS_HISTORY', `This student has ${used} linked request record(s). It cannot be removed without losing history.`);
-  }
-
-  const { error } = await supabase.auth.admin.deleteUser(id);
-  if (error) {
+  const removed = await removePerson(c.env, id);
+  if (!removed.ok) {
+    console.error('REMOVE_STUDENT failed:', removed.message);
     return errorResponse(c, 500, 'REMOVE_FAILED', 'Could not remove this student.');
   }
-  await logAudit(c.env, user.id, 'REMOVE_STUDENT', 'profiles', id, { name: student.name, email: student.email }, null, c.req.header('CF-Connecting-IP') || '');
-  return c.json({ success: true });
+  await logAudit(c.env, user.id, 'REMOVE_STUDENT', 'profiles', id, { name: student.name, email: student.email }, removed.summary, c.req.header('CF-Connecting-IP') || '');
+  return c.json({ success: true, removed: removed.summary });
 });
 
 // Counsellors download their own students; approvers download their own decisions.

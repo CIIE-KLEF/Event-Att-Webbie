@@ -7,8 +7,9 @@ import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { DESIGNATION_LABELS, FACULTY_DESIGNATIONS, type FacultyDesignation } from '@shared/types';
 
-// Rows per request. One big request runs out of Worker subrequests.
-const BATCH_SIZE = 100;
+// Rows per request. Each row makes 2 server calls, and a Worker has a small
+// call limit per request. 20 rows per batch stays under the limit.
+const BATCH_SIZE = 20;
 
 type FieldKey =
   | 'role'
@@ -36,7 +37,7 @@ const FIELDS: Array<{ key: FieldKey; label: string; required?: boolean; hint?: s
   { key: 'teamName', label: 'Team name' },
   { key: 'designation', label: 'Faculty designation', hint: 'Professor, HOD, Assistant Professor, Deputy HOD or Associate Professor' },
   { key: 'isCounsellor', label: 'Is a counsellor? (yes/no)', hint: 'Marks the faculty member as a student counsellor' },
-  { key: 'counsellor', label: 'Counsellor (name or email)', hint: 'Assigns the student to that counsellor' }
+  { key: 'counsellor', label: 'Counsellor (name or email)', hint: 'Optional for students. If found, the student is assigned to that counsellor' }
 ];
 
 const GUESSES: Record<FieldKey, RegExp> = {
@@ -193,15 +194,21 @@ export function ImportStudents() {
     toast.success(`${rows.length} rows ready to check.`);
   }
 
+  // Duplicate check key: email, or the student ID / employee ID.
+  function idKeyOf(kind: 'student' | 'faculty', d: Draft): string {
+    const id = (kind === 'faculty' ? d.empId : d.studentId).trim().toUpperCase();
+    return id ? `${kind}:${id}` : '';
+  }
+
   const summary = useMemo(() => {
     if (!drafts) return null;
     const seen = new Set<string>();
+    const seenIds = new Set<string>();
     let students = 0;
     let faculty = 0;
     let duplicates = 0;
     let invalid = 0;
     let missing = 0;
-    let needsReview = 0;
 
     for (const d of drafts) {
       const kind = kindOf(d);
@@ -210,11 +217,13 @@ export function ImportStudents() {
         invalid += 1;
         continue;
       }
-      if (seen.has(d.email)) {
+      const idKey = idKeyOf(kind, d);
+      if (seen.has(d.email) || (idKey && seenIds.has(idKey))) {
         duplicates += 1;
         continue;
       }
       seen.add(d.email);
+      if (idKey) seenIds.add(idKey);
       if (kind === 'faculty') {
         faculty += 1;
         if (!normalizeDesignation(d.designation)) invalid += 1;
@@ -222,11 +231,10 @@ export function ImportStudents() {
       } else {
         students += 1;
         if (!d.studentId || !d.year || !d.dept) missing += 1;
-        if (!d.counsellor) needsReview += 1;
       }
     }
 
-    return { total: drafts.length, students, faculty, duplicates, invalid, missing, needsReview };
+    return { total: drafts.length, students, faculty, duplicates, invalid, missing };
   }, [drafts]);
 
   // Faculty only when the role says so or a valid designation is given.
@@ -267,33 +275,75 @@ export function ImportStudents() {
       };
       // Send in batches, one after another, and add up the results.
       for (let i = 0; i < all.length; i += BATCH_SIZE) {
-        setProgress(`Importing ${Math.min(i + BATCH_SIZE, all.length)} of ${all.length} rows…`);
-        const part = await request<ImportResult>('/api/import/rows', {
-          method: 'POST',
-          body: JSON.stringify({ rows: all.slice(i, i + BATCH_SIZE), defaultPassword: defaultPassword || undefined })
-        });
-        total.studentsCreated += part.studentsCreated;
-        total.facultyCreated += part.facultyCreated;
-        total.updated += part.updated;
-        total.duplicates += part.duplicates;
-        total.rejected += part.rejected;
-        total.missing += part.missing;
-        total.needsReview += part.needsReview;
-        total.temporaryCredentials.push(...part.temporaryCredentials);
-        total.errors.push(...part.errors);
+        const end = Math.min(i + BATCH_SIZE, all.length);
+        setProgress(`Importing ${end} of ${all.length} rows…`);
+        try {
+          const send = () =>
+            request<ImportResult>(
+              '/api/import/rows',
+              {
+                method: 'POST',
+                body: JSON.stringify({ rows: all.slice(i, i + BATCH_SIZE), defaultPassword: defaultPassword || undefined })
+              },
+              undefined,
+              90_000
+            );
+          let part: ImportResult;
+          try {
+            part = await send();
+          } catch {
+            // One free retry: rows saved in the first try are updated, not duplicated.
+            await new Promise((resolve) => window.setTimeout(resolve, 1500));
+            part = await send();
+          }
+          total.studentsCreated += part.studentsCreated;
+          total.facultyCreated += part.facultyCreated;
+          total.updated += part.updated;
+          total.duplicates += part.duplicates;
+          total.rejected += part.rejected;
+          total.missing += part.missing;
+          total.needsReview += part.needsReview;
+          total.temporaryCredentials.push(...part.temporaryCredentials);
+          total.errors.push(...part.errors);
+        } catch (err) {
+          const message = err instanceof ApiRequestError ? err.message : 'The server did not accept the data.';
+          total.errors.push({
+            row: i + 1,
+            email: '',
+            message: `Rows ${i + 1} to ${end} could not be uploaded: ${message}`,
+            type: 'upload_failed'
+          });
+          break;
+        }
       }
       return total;
     },
     onSettled: () => setProgress(''),
     onSuccess: (res) => {
       setResult(res);
-      setDrafts(null);
-      toast.success(
-        `Import done: ${res.facultyCreated} faculty and ${res.studentsCreated} students created, ${res.updated} updated.`
-      );
+      if (res.errors.some((e) => e.type === 'upload_failed')) {
+        toast.error('Import stopped before all rows were uploaded. See the import summary.');
+      } else {
+        setDrafts(null);
+        toast.success(
+          `Import done: ${res.facultyCreated} faculty and ${res.studentsCreated} students created, ${res.updated} updated.`
+        );
+      }
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof ApiRequestError ? err.message : 'Import failed.');
+      const message = err instanceof ApiRequestError ? err.message : 'Import failed.';
+      setResult({
+        studentsCreated: 0,
+        facultyCreated: 0,
+        updated: 0,
+        duplicates: 0,
+        rejected: 0,
+        missing: 0,
+        needsReview: 0,
+        temporaryCredentials: [],
+        errors: [{ row: 0, email: '', message, type: 'upload_failed' }]
+      });
+      toast.error(message);
     }
   });
 
@@ -388,7 +438,6 @@ export function ImportStudents() {
               <Summary label="Duplicates" value={summary.duplicates} tone="warning" />
               <Summary label="Invalid" value={summary.invalid} tone="danger" />
               <Summary label="Missing details" value={summary.missing} tone="warning" />
-              <Summary label="Need review" value={summary.needsReview} tone="warning" />
               <Summary label="Total rows" value={summary.total} />
             </dl>
 
@@ -411,7 +460,8 @@ export function ImportStudents() {
                     const kind = kindOf(d);
                     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email);
                     const designation = normalizeDesignation(d.designation);
-                    const duplicate = drafts.findIndex((x) => x.email === d.email) !== index;
+                    const idKey = idKeyOf(kind, d);
+                    const duplicate = drafts.findIndex((x, i) => i < index && (x.email === d.email || (!!idKey && idKeyOf(kindOf(x), x) === idKey))) >= 0;
                     const invalid =
                       !d.name ||
                       !emailOk ||
@@ -532,7 +582,7 @@ export function ImportStudents() {
                 <ul className="mt-2 max-h-64 space-y-1 overflow-auto text-[12.5px]">
                   {result.errors.slice(0, 100).map((e, i) => (
                     <li key={`${e.row}-${i}`}>
-                      Row {e.row} ({e.email || 'no email'}): {e.message}
+                      {e.row > 0 ? `Row ${e.row} (${e.email || 'no email'}): ${e.message}` : e.message}
                     </li>
                   ))}
                 </ul>

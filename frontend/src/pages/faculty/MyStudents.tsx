@@ -104,7 +104,7 @@ export function MyStudents() {
                       className="text-danger"
                       disabled={removeMutation.isPending}
                       onClick={() => {
-                        if (window.confirm(`Remove ${s.name}? Their login is deleted. This cannot be undone.`)) {
+                        if (window.confirm(`Remove ${s.name}? Their login, requests, approvals and documents are deleted. This cannot be undone.`)) {
                           removeMutation.mutate(s.id);
                         }
                       }}

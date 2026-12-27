@@ -46,7 +46,10 @@ export type DecisionType = 'approved' | 'rejected';
 
 export type DocumentCategory = 'event_proof';
 
-/** Event management permissions. Admins hold every key; faculty get them one by one. */
+/** Built-in system administrator. Never shown in people lists and never editable there. */
+export const SYSTEM_ADMIN_ID = 'a0000000-0000-0000-0000-000000000001';
+
+/** Event management and administration permissions. Admins hold every key; faculty get them one by one. */
 export const PERMISSION_KEYS = [
   'events.view',
   'events.create',
@@ -57,7 +60,10 @@ export const PERMISSION_KEYS = [
   'events.manage_documents',
   'events.manage_qr',
   'faculty.permissions.manage',
-  'admin.accounts.manage'
+  'admin.accounts.manage',
+  'admin.accounts.reset',
+  'admin.access.manage',
+  'admin.logs.view'
 ] as const;
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
 
@@ -71,8 +77,58 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'events.manage_documents': 'Manage event posters and documents',
   'events.manage_qr': 'Manage event QR codes',
   'faculty.permissions.manage': 'Manage faculty permissions',
-  'admin.accounts.manage': 'Manage administrator accounts'
+  'admin.accounts.manage': 'Manage administrator accounts',
+  'admin.accounts.reset': 'Reset passwords and MFA of other accounts',
+  'admin.access.manage': 'Change roles and access of other accounts',
+  'admin.logs.view': 'View logs and failure reports'
 };
+
+/** Only an administrator can grant or revoke these keys. */
+export const ADMIN_ONLY_PERMISSIONS: PermissionKey[] = [
+  'faculty.permissions.manage',
+  'admin.accounts.manage',
+  'admin.accounts.reset',
+  'admin.access.manage',
+  'admin.logs.view'
+];
+
+export interface PermissionGroup {
+  id: string;
+  label: string;
+  description: string;
+  keys: PermissionKey[];
+}
+
+/** Permissions are shown in these groups instead of one long list. */
+export const PERMISSION_GROUPS: PermissionGroup[] = [
+  {
+    id: 'events',
+    label: 'Events',
+    description: 'Event list, creating, editing, publishing and event files.',
+    keys: [
+      'events.view',
+      'events.create',
+      'events.edit',
+      'events.delete',
+      'events.publish',
+      'events.archive',
+      'events.manage_documents',
+      'events.manage_qr'
+    ]
+  },
+  {
+    id: 'accounts',
+    label: 'Accounts and access',
+    description: 'For a second administrator: reset other accounts and change their access.',
+    keys: ['admin.accounts.reset', 'admin.access.manage', 'faculty.permissions.manage', 'admin.accounts.manage']
+  },
+  {
+    id: 'logs',
+    label: 'Logs',
+    description: 'See the audit log and failure reports such as import errors.',
+    keys: ['admin.logs.view']
+  }
+];
 
 export type EventStatus = 'draft' | 'published' | 'archived';
 export type EventMode = 'online' | 'offline' | 'hybrid';

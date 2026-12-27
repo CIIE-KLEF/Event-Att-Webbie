@@ -103,7 +103,10 @@ empty ("Deadline not announced"). `ON CONFLICT (slug) DO NOTHING` prevents dupli
   (replace active permissions), `/api/permissions/faculty/:id/history`, `/api/permissions/me`.
 - Permission keys: `events.view`, `events.create`, `events.edit`, `events.delete`, `events.publish`,
   `events.archive`, `events.manage_documents`, `events.manage_qr`, `faculty.permissions.manage`,
-  `admin.accounts.manage`.
+  `admin.accounts.manage`, `admin.accounts.reset`, `admin.access.manage`, `admin.logs.view`.
+- Permissions are grouped on the page: Events, Accounts and access, Logs. The last three keys let an
+  administrator give a faculty member second-administrator rights: reset accounts, change access and view
+  logs. Only an administrator can grant these keys.
 - Active grants have `revoked_at IS NULL`; a partial unique index allows one active grant per faculty and
   key. Revoked rows stay for history.
 - No self-permission changes. Non-admin managers cannot change the two admin-only keys.
@@ -218,6 +221,8 @@ Apply migrations in order in the Supabase SQL editor, or with the Supabase CLI (
 5. `20261222000000_events_permissions_cleanup.sql` — creates `events`, `event_documents`,
    `faculty_permissions`, `event_audit_logs`; enables RLS; makes `process_request_decision` event-only;
    drops obsolete request objects; seeds 13 events.
+6. `20261226000000_remove_person_data.sql` — adds `remove_person_data(uuid)`, which deletes all
+   linked requests, approvals, documents and idempotency rows when an admin removes a person.
 
 The new tables must exist before deploying the Worker that serves `/api/events` and `/api/permissions`.
 Optional synthetic seed data is in `supabase/seed/seed.sql`.
@@ -246,15 +251,20 @@ bucket `R2_BUCKET`, and the daily cron `30 2 * * *` (proof reminders). Admin flo
 
 ## 18. Cloudflare Pages deployment
 
-From the `worker/` folder (so the same Wrangler account is used):
+Every frontend deploy goes to the `ciie-portal` Pages project in the old Cloudflare account
+(`e007737c15b044f0552fe782099d53af`). That project serves the live site `https://ciie-portal.pages.dev`.
+Run the commands from `frontend/`. Do not run them from `worker/`, because `worker/wrangler.toml` sets a
+different account.
 
 ```bash
-set -a; . ./.env; set +a
-cd frontend && VITE_API_URL=https://ciie-portal-api.tarungudipatimadhav.workers.dev npm run build
-cd ../worker && npx wrangler pages deploy ../frontend/dist --project-name=ciie-portal --branch=main
+cd frontend
+VITE_API_URL=https://ciie-portal-api.tarungudipatimadhav.workers.dev npm run build
+CLOUDFLARE_API_TOKEN=<token for account e007737c15b044f0552fe782099d53af> \
+CLOUDFLARE_ACCOUNT_ID=e007737c15b044f0552fe782099d53af \
+npx wrangler pages deploy dist --project-name=ciie-portal --branch=main
 ```
 
-Pages project: `ciie-portal` (live URL `https://ciie-portal-2qg.pages.dev`). Set `VITE_SUPABASE_URL`,
+Pages project: `ciie-portal` (live URL `https://ciie-portal.pages.dev`). Set `VITE_SUPABASE_URL`,
 `VITE_SUPABASE_ANON_KEY` and `VITE_API_URL` as Pages environment variables for Git-based builds.
 `frontend/public/_headers` sets immutable caching for `/assets/*`, 7-day caching for `/fonts/*` and
 `/*.webp`, and revalidation for `/` and `/index.html`. `frontend/public/_redirects` provides the SPA

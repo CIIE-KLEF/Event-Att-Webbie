@@ -147,6 +147,31 @@ profileRoutes.post(
   }
 );
 
+// Own activity log, including failures from imports this user ran.
+profileRoutes.get(
+  '/logs',
+  requireAuth,
+  zValidator('query', z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().optional() })),
+  async (c) => {
+    const user = c.get('authUser');
+    const { limit, cursor } = c.req.valid('query');
+    const supabase = getSupabase(c.env);
+    let query = supabase
+      .from('audit_logs')
+      .select('id, actor_id, action, entity, entity_id, before, after, created_at')
+      .eq('actor_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (cursor) query = query.lt('created_at', cursor);
+    const { data, error } = await query;
+    if (error) {
+      return errorResponse(c, 500, 'DB_ERROR', 'Could not fetch logs.');
+    }
+    const nextCursor = data && data.length === limit ? data[data.length - 1].created_at : null;
+    return c.json({ data: data || [], nextCursor, hasMore: !!nextCursor });
+  }
+);
+
 // Active approvers for event permission requests, with the names students see.
 profileRoutes.get('/approvers', requireAuth, async (c) => {
   const { getResolvedSteps } = await import('../services/approvals');

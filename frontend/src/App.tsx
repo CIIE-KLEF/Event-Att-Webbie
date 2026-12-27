@@ -57,6 +57,7 @@ const AllRequests = page(() => import('./pages/admin/AllRequests'), 'AllRequests
 const ImportStudents = page(() => import('./pages/admin/ImportStudents'), 'ImportStudents');
 const ApprovalSetup = page(() => import('./pages/admin/ApprovalSetup'), 'ApprovalSetup');
 const AuditLog = page(() => import('./pages/admin/AuditLog'), 'AuditLog');
+const MyLogs = page(() => import('./pages/admin/AuditLog'), 'MyLogs');
 const ManageEvents = page(() => import('./pages/admin/ManageEvents'), 'ManageEvents');
 const EventEditor = page(() => import('./pages/admin/EventEditor'), 'EventEditor');
 const FacultyPermissions = page(() => import('./pages/admin/FacultyPermissions'), 'FacultyPermissions');
@@ -152,6 +153,7 @@ export default function App() {
           <Route path="/faculty/queue" element={<PageWrapper><ReviewQueue /></PageWrapper>} />
           <Route path="/faculty/students" element={<PageWrapper><MyStudents /></PageWrapper>} />
           <Route path="/faculty/decided" element={<PageWrapper><MyDecisions /></PageWrapper>} />
+          <Route path="/faculty/logs" element={<PageWrapper><MyLogs /></PageWrapper>} />
         </Route>
 
         {/* Faculty with permissions and Admins: event management + permissions */}
@@ -166,6 +168,8 @@ export default function App() {
           <Route path="/admin/events/new" element={<PageWrapper><EventEditor /></PageWrapper>} />
           <Route path="/admin/events/:eventId" element={<PageWrapper><EventEditor /></PageWrapper>} />
           <Route path="/admin/permissions" element={<PageWrapper><FacultyPermissions /></PageWrapper>} />
+          <Route path="/admin/users" element={<PageWrapper><ManageUsers /></PageWrapper>} />
+          <Route path="/admin/audit" element={<PageWrapper><AuditLog /></PageWrapper>} />
         </Route>
 
         {/* Admin */}
@@ -176,9 +180,7 @@ export default function App() {
             </AuthGuard>
           }
         >
-          <Route path="/admin/users" element={<PageWrapper><ManageUsers /></PageWrapper>} />
           <Route path="/admin/requests" element={<PageWrapper><AllRequests /></PageWrapper>} />
-          <Route path="/admin/audit" element={<PageWrapper><AuditLog /></PageWrapper>} />
           <Route path="/admin/import" element={<PageWrapper><ImportStudents /></PageWrapper>} />
           <Route path="/admin/settings" element={<PageWrapper><ApprovalSetup /></PageWrapper>} />
         </Route>

@@ -12,6 +12,7 @@ interface NavItem {
   short?: string;
   roles: UserRole[];
   permission?: PermissionKey;
+  anyPermission?: PermissionKey[];
   end?: boolean;
 }
 
@@ -27,8 +28,11 @@ const navLinks: NavItem[] = [
   { to: '/faculty/students', label: 'My students', short: 'Students', roles: ['faculty'] },
   { to: '/faculty/queue', label: 'Requests', short: 'Requests', roles: ['faculty'] },
   { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', roles: ['faculty'] },
+  { to: '/faculty/logs', label: 'Logs', short: 'Logs', roles: ['faculty'] },
   { to: '/admin/events', label: 'Manage events', short: 'Manage', roles: ['faculty', 'admin'], permission: 'events.view' },
-  { to: '/admin/permissions', label: 'Permissions', short: 'Access', roles: ['faculty'], permission: 'faculty.permissions.manage' },
+  { to: '/admin/users', label: 'People', short: 'People', roles: ['faculty', 'admin'], anyPermission: ['admin.accounts.reset', 'admin.access.manage'] },
+  { to: '/admin/permissions', label: 'Permissions', short: 'Access', roles: ['faculty'], anyPermission: ['faculty.permissions.manage', 'admin.access.manage'] },
+  { to: '/admin/audit', label: 'Audit log', short: 'Audit', roles: ['faculty', 'admin'], anyPermission: ['admin.logs.view'] },
   { to: '/profile', label: 'My profile', short: 'Profile', roles: ['faculty'] },
 
   // Admin
@@ -53,8 +57,11 @@ export function AppShell() {
   const granted = new Set(profile.permissions || []);
   const links = navLinks.filter((link) => {
     if (!link.roles.includes(profile.role)) return false;
-    if (!link.permission) return true;
-    return profile.role === 'admin' || granted.has(link.permission);
+    if (link.permission && !(profile.role === 'admin' || granted.has(link.permission))) return false;
+    if (link.anyPermission) {
+      return profile.role === 'admin' || link.anyPermission.some((key) => granted.has(key));
+    }
+    return true;
   });
   const roleName = roleLabel[profile.role] || profile.role;
 

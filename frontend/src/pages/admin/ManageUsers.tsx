@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
 import { request, ApiRequestError } from '../../lib/api';
@@ -9,9 +10,8 @@ import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { SkeletonList } from '../../components/common/Skeleton';
 import { Badge } from '../../components/ui/badge';
-import type { Profile, UserRole, UserStatus } from '@shared/types';
-import { designationLabel } from '@shared/types';
-import { groupByYearAndTeam } from '../../lib/studentGroups';
+import { SYSTEM_ADMIN_ID, type Profile, type UserRole, type UserStatus, designationLabel } from '@shared/types';
+import { groupByYearAndTeam, yearOf, STUDENT_YEARS, type StudentYear } from '../../lib/studentGroups';
 import { useAuth } from '../../hooks/useAuth';
 
 interface UserItem extends Profile {
@@ -26,6 +26,8 @@ interface FacultyLite {
   is_counsellor: boolean;
   email: string | null;
 }
+
+type YearFilter = 'all' | StudentYear;
 
 const emptyEdit = {
   name: '',
@@ -44,42 +46,85 @@ const emptyEdit = {
   password: ''
 };
 
+const yearLabels: Record<StudentYear, string> = {
+  Y23: 'Y23',
+  Y24: 'Y24',
+  Y25: 'Y25',
+  other: 'Year not set'
+};
+
 export function ManageUsers() {
   const { profile: me } = useAuth();
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [view, setView] = useState<'all' | 'groups'>('all');
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') || '';
+  const rawYear = params.get('year') || 'all';
+  const yearFilter: YearFilter =
+    rawYear === 'Y23' || rawYear === 'Y24' || rawYear === 'Y25' || rawYear === 'other' ? rawYear : 'all';
   const [editing, setEditing] = useState<UserItem | null>(null);
   const [form, setForm] = useState(emptyEdit);
+
+  // Keep the filter in the URL, so switching tabs or going back keeps the same view.
+  function updateParams(patch: { q?: string; year?: string }) {
+    const next = new URLSearchParams(params);
+    Object.entries(patch).forEach(([key, value]) => {
+      if (!value || value === 'all') next.delete(key);
+      else next.set(key, value);
+    });
+    setParams(next, { replace: true });
+  }
+
+  // A second administrator can get access without the admin role.
+  const perms = useMemo(
+    () => new Set<string>(me?.role === 'admin' ? ['__all'] : me?.permissions || []),
+    [me]
+  );
+  const isAdmin = me?.role === 'admin';
+  const canEditAccess = isAdmin || perms.has('admin.access.manage');
+  const canResetAccounts = isAdmin || perms.has('admin.accounts.reset');
+  const canOpenPeople = canEditAccess || canResetAccounts;
 
   // Saved designations (predefined and custom) for suggestions. Typed text is also accepted.
   const { data: designationData } = useQuery({
     queryKey: ['designations'],
-    queryFn: () => request<{ data: string[] }>('/api/profile/designations')
+    queryFn: () => request<{ data: string[] }>('/api/profile/designations'),
+    enabled: canEditAccess
   });
   const designationOptions = designationData?.data || [];
 
   const { data: counsellorData } = useQuery({
     queryKey: ['counsellors'],
-    queryFn: () => request<{ data: FacultyLite[] }>('/api/profile/counsellors')
+    queryFn: () => request<{ data: FacultyLite[] }>('/api/profile/counsellors'),
+    enabled: canEditAccess
   });
 
-  const { data, isLoading, isError, hasNextPage, fetchNextPage } = useInfiniteQuery({
-    queryKey: ['admin-users', search],
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
-      const qs = new URLSearchParams();
-      qs.set('limit', '50');
-      if (pageParam) qs.set('cursor', pageParam);
-      if (search) qs.set('search', search);
-      return request<{ data: UserItem[]; nextCursor: string | null; hasMore: boolean }>(
-        `/api/admin/users${qs.toString() ? `?${qs}` : ''}`
-      );
-    },
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.hasMore ? last.nextCursor : undefined)
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['admin-students'],
+    queryFn: () =>
+      request<{ data: UserItem[]; counts: Record<string, number> }>('/api/admin/students'),
+    enabled: canOpenPeople
   });
 
-  const allUsers = (data?.pages || []).flatMap((p) => p.data);
+  // The system administrator is never part of this list, at any cost.
+  const allStudents = useMemo(
+    () =>
+      (data?.data || []).filter((u) => u.id !== SYSTEM_ADMIN_ID && u.role === 'student'),
+    [data]
+  );
+  const counts = data?.counts || { all: allStudents.length, Y23: 0, Y24: 0, Y25: 0, other: 0 };
+
+  const term = search.trim().toLowerCase();
+  const visibleStudents = useMemo(() => {
+    return allStudents.filter((u) => {
+      if (yearFilter !== 'all' && yearOf(u.year) !== yearFilter) return false;
+      if (!term) return true;
+      return [u.name, u.email, u.dept, u.student_id, u.team_name, u.year]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term));
+    });
+  }, [allStudents, yearFilter, term]);
+
+  const groups = useMemo(() => groupByYearAndTeam(visibleStudents), [visibleStudents]);
 
   const createMutation = useMutation({
     mutationFn: async (input: {
@@ -107,7 +152,8 @@ export function ManageUsers() {
           note: 'Give this password to the faculty member. It is valid for 72 hours.'
         });
       }
-      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
+      queryClient.invalidateQueries({ queryKey: ['permissions', 'faculty'] });
     },
     onError: (err: unknown) => {
       const msg = err instanceof ApiRequestError ? err.message : 'Could not create faculty account.';
@@ -125,6 +171,7 @@ export function ManageUsers() {
     },
     onSuccess: () => {
       toast.success('Profile updated.');
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
       setEditing(null);
     },
@@ -175,7 +222,7 @@ export function ManageUsers() {
         method: 'POST'
       }),
     onSuccess: (res, id) => {
-      const user = allUsers.find((u) => u.id === id);
+      const user = allStudents.find((u) => u.id === id);
       toast.success('MFA reset. Share the new temporary password.');
       setCredentials({
         email: user?.email || '',
@@ -183,7 +230,7 @@ export function ManageUsers() {
         expiresAt: res.temporaryPasswordExpiresAt,
         note: 'MFA is off. The faculty member sets a new password, then a new authenticator.'
       });
-      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
     },
     onError: (err: unknown) => {
       toast.error(err instanceof ApiRequestError ? err.message : 'Could not reset MFA.');
@@ -194,6 +241,7 @@ export function ManageUsers() {
     mutationFn: (id: string) => request(`/api/admin/users/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Removed.');
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
     onError: (err: unknown) => {
@@ -240,91 +288,122 @@ export function ManageUsers() {
 
   function submitEdit() {
     if (!editing) return;
-    updateMutation.mutate({
-      userId: editing.id,
-      name: form.name,
-      email: form.email || undefined,
-      role: form.role,
-      designation: form.role === 'faculty' ? form.designation || null : null,
-      isCounsellor: form.isCounsellor,
-      dept: form.dept,
-      phone: form.phone || null,
-      year: form.year || null,
-      studentId: form.studentId || null,
-      empId: form.empId || null,
-      displayName: form.displayName || null,
-      teamName: form.teamName || null,
-      counsellorId: form.counsellorId || null,
-      password: form.password || undefined
-    });
+    if (canEditAccess) {
+      updateMutation.mutate({
+        userId: editing.id,
+        name: form.name,
+        email: form.email || undefined,
+        role: form.role,
+        designation: form.role === 'faculty' ? form.designation || null : null,
+        isCounsellor: form.isCounsellor,
+        dept: form.dept,
+        phone: form.phone || null,
+        year: form.year || null,
+        studentId: form.studentId || null,
+        empId: form.empId || null,
+        displayName: form.displayName || null,
+        teamName: form.teamName || null,
+        counsellorId: form.counsellorId || null,
+        password: form.password || undefined
+      });
+    } else if (form.password) {
+      // Only a password reset is allowed for this account.
+      updateMutation.mutate({ userId: editing.id, password: form.password });
+    }
   }
 
   const counsellors = counsellorData?.data || [];
+  const canSaveEdit = canEditAccess || (canResetAccounts && !!form.password);
+
+  if (!canOpenPeople) {
+    return (
+      <Card>
+        <CardContent className="py-10 text-center">
+          <p className="font-display text-lg">You do not have access</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            The People page needs the admin.accounts.reset or admin.access.manage permission.
+          </p>
+          <Link to="/" className="mt-4 inline-block">
+            <Button size="sm" variant="outline">Back to home page</Button>
+          </Link>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const renderUser = (user: UserItem) => (
     <li key={user.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">{user.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {user.email || 'no email'} · {user.dept} ·                       {user.role}
-                      {user.designation
-                        ? ` · ${designationLabel(user.designation)}`
-                        : ''}
-                      {user.is_counsellor ? ' · Counsellor' : ''}
-                      {user.student_id ? ` · ID ${user.student_id}` : ''}
-                      {user.team_name ? ` · ${user.team_name}` : ''}
-                      {user.role === 'faculty'
-                        ? ` · MFA ${user.mfa_enabled ? 'on' : 'not set'}`
-                        : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant={user.status === 'active' ? 'success' : 'destructive'}>{user.status}</Badge>
-                    {user.role === 'faculty' && user.must_change_password && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={revealingId === user.id}
-                        onClick={() => showTemporaryPassword(user.id)}
-                      >
-                        {revealingId === user.id ? 'Loading…' : 'Temp password'}
-                      </Button>
-                    )}
-                    {user.role === 'faculty' && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={resetMfaMutation.isPending}
-                        onClick={() => {
-                          if (window.confirm('Reset MFA and issue a new temporary password for this faculty member?')) {
-                            resetMfaMutation.mutate(user.id);
-                          }
-                        }}
-                      >
-                        Reset MFA
-                      </Button>
-                    )}
-                    <Button variant="outline" size="sm" onClick={() => openEdit(user)}>
-                      Edit
-                    </Button>
-                    {user.role !== 'admin' && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-danger"
-                        disabled={removeMutation.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Remove ${user.name}? Their login is deleted. This cannot be undone.`)) {
-                            removeMutation.mutate(user.id);
-                          }
-                        }}
-                      >
-                        Remove
-                      </Button>
-                    )}
-                  </div>
-                </li>
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{user.name}</p>
+        <p className="text-xs text-muted-foreground">
+          {user.email || 'no email'} · {user.dept} · {user.role}
+          {user.designation ? ` · ${designationLabel(user.designation)}` : ''}
+          {user.is_counsellor ? ' · Counsellor' : ''}
+          {user.student_id ? ` · ID ${user.student_id}` : ''}
+          {user.team_name ? ` · ${user.team_name}` : ''}
+          {user.role === 'faculty' ? ` · MFA ${user.mfa_enabled ? 'on' : 'not set'}` : ''}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Badge variant={user.status === 'active' ? 'success' : 'destructive'}>{user.status}</Badge>
+        {user.role === 'faculty' && user.must_change_password && canResetAccounts && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={revealingId === user.id}
+            onClick={() => showTemporaryPassword(user.id)}
+          >
+            {revealingId === user.id ? 'Loading…' : 'Temp password'}
+          </Button>
+        )}
+        {user.role === 'faculty' && canResetAccounts && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={resetMfaMutation.isPending}
+            onClick={() => {
+              if (window.confirm('Reset MFA and issue a new temporary password for this faculty member?')) {
+                resetMfaMutation.mutate(user.id);
+              }
+            }}
+          >
+            Reset MFA
+          </Button>
+        )}
+        {(canEditAccess || canResetAccounts) && (
+          <Button variant="outline" size="sm" onClick={() => openEdit(user)}>
+            {canEditAccess ? 'Edit' : 'Reset password'}
+          </Button>
+        )}
+        {isAdmin && user.role !== 'admin' && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-danger"
+            disabled={removeMutation.isPending}
+            onClick={() => {
+              if (window.confirm(`Remove ${user.name}? Their login, requests, approvals and documents are deleted. This cannot be undone.`)) {
+                removeMutation.mutate(user.id);
+              }
+            }}
+          >
+            Remove
+          </Button>
+        )}
+      </div>
+    </li>
   );
+
+  const yearTabs: Array<{ key: YearFilter; label: string; count: number }> = [
+    { key: 'all', label: 'All years', count: counts.all || 0 },
+    ...[...STUDENT_YEARS, 'other' as StudentYear]
+      .filter((y) => y !== 'other' || (counts.other || 0) > 0)
+      .map((y) => ({
+        key: y as YearFilter,
+        label: yearLabels[y],
+        count: counts[y] || 0
+      }))
+  ];
 
   return (
     <div className="space-y-6">
@@ -335,68 +414,72 @@ export function ManageUsers() {
           ))}
         </datalist>
         <h1 className="page-title">People</h1>
-        <p className="page-sub">Students and faculty. Click Edit to change anything about an account.</p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Link to="/admin/import" className="inline-flex items-center rounded-md border border-line px-3 py-1.5 text-sm">Import from Excel</Link>
-          <DownloadExcel endpoint="/api/admin/report/students" label="Download students (Excel)" filename="students" sheetName="Students" />
-          <DownloadExcel endpoint="/api/admin/report/approvals" label="Download approvals (Excel)" filename="approvals" sheetName="Approvals" />
-        </div>
+        <p className="page-sub">Students by year and team. Click Edit to change an account.</p>
+        {canEditAccess && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {isAdmin && <Link to="/admin/import" className="inline-flex items-center rounded-md border border-line px-3 py-1.5 text-sm">Import from Excel</Link>}
+            <DownloadExcel endpoint="/api/admin/report/students" label="Download students (Excel)" filename="students" sheetName="Students" />
+            {isAdmin && <DownloadExcel endpoint="/api/admin/report/approvals" label="Download approvals (Excel)" filename="approvals" sheetName="Approvals" />}
+          </div>
+        )}
       </header>
 
-      <details className="rounded-lg border border-line bg-card p-4">
-      <summary className="cursor-pointer text-sm font-semibold">Add a faculty member</summary>
-      <Card className="mt-4">
-        <CardHeader>
-          <CardTitle>Create faculty account</CardTitle>
-          <CardDescription>
-            A unique temporary password is generated. The faculty member must change it and set up MFA at first login.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="faculty-email" className="label">Email</label>
-              <Input id="faculty-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="faculty@ciie.edu.in" />
-            </div>
-            <div>
-              <label htmlFor="faculty-name" className="label">Employee name</label>
-              <Input id="faculty-name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="faculty-emp" className="label">Employee ID</label>
-              <Input id="faculty-emp" value={newEmpId} onChange={(e) => setNewEmpId(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="faculty-dept" className="label">Department</label>
-              <Input id="faculty-dept" value={newDept} onChange={(e) => setNewDept(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="faculty-phone" className="label">Phone number</label>
-              <Input id="faculty-phone" type="tel" inputMode="numeric" maxLength={10} value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="faculty-designation" className="label">Designation</label>
-              <Input id="faculty-designation" list="designation-options" value={newDesignation} onChange={(e) => setNewDesignation(e.target.value)} placeholder="Pick or type a designation" />
-            </div>
-            <div>
-              <label htmlFor="faculty-callsign" className="label">Call sign shown to students</label>
-              <Input id="faculty-callsign" value={newCallSign} onChange={(e) => setNewCallSign(e.target.value)} placeholder="e.g. Student Counsellor" />
-            </div>
-            <label className="flex items-center gap-2 pb-2 text-[13px] sm:col-span-2">
-              <input
-                type="checkbox"
-                checked={newIsCounsellor}
-                onChange={(e) => setNewIsCounsellor(e.target.checked)}
-              />
-              This faculty member is a student counsellor
-            </label>
-          </div>
-          <Button onClick={submitNew} disabled={createMutation.isPending}>
-            {createMutation.isPending ? 'Creating…' : 'Create account'}
-          </Button>
-        </CardContent>
-      </Card>
-      </details>
+      {canEditAccess && (
+        <details className="rounded-lg border border-line bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Add a faculty member</summary>
+          <Card className="mt-4">
+            <CardHeader>
+              <CardTitle>Create faculty account</CardTitle>
+              <CardDescription>
+                A unique temporary password is generated. The faculty member must change it and set up MFA at first login.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="faculty-email" className="label">Email</label>
+                  <Input id="faculty-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="faculty@ciie.edu.in" />
+                </div>
+                <div>
+                  <label htmlFor="faculty-name" className="label">Employee name</label>
+                  <Input id="faculty-name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="faculty-emp" className="label">Employee ID</label>
+                  <Input id="faculty-emp" value={newEmpId} onChange={(e) => setNewEmpId(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="faculty-dept" className="label">Department</label>
+                  <Input id="faculty-dept" value={newDept} onChange={(e) => setNewDept(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="faculty-phone" className="label">Phone number</label>
+                  <Input id="faculty-phone" type="tel" inputMode="numeric" maxLength={10} value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="faculty-designation" className="label">Designation</label>
+                  <Input id="faculty-designation" list="designation-options" value={newDesignation} onChange={(e) => setNewDesignation(e.target.value)} placeholder="Pick or type a designation" />
+                </div>
+                <div>
+                  <label htmlFor="faculty-callsign" className="label">Call sign shown to students</label>
+                  <Input id="faculty-callsign" value={newCallSign} onChange={(e) => setNewCallSign(e.target.value)} placeholder="e.g. Student Counsellor" />
+                </div>
+                <label className="flex items-center gap-2 pb-2 text-[13px] sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={newIsCounsellor}
+                    onChange={(e) => setNewIsCounsellor(e.target.checked)}
+                  />
+                  This faculty member is a student counsellor
+                </label>
+              </div>
+              <Button onClick={submitNew} disabled={createMutation.isPending}>
+                {createMutation.isPending ? 'Creating…' : 'Create account'}
+              </Button>
+            </CardContent>
+          </Card>
+        </details>
+      )}
 
       {credentials && (
         <Card className="border-primary-500/40 bg-primary-50/40">
@@ -451,13 +534,26 @@ export function ManageUsers() {
             <Input
               placeholder="Search name, email, department, student ID or team"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search users"
+              onChange={(e) => updateParams({ q: e.target.value })}
+              aria-label="Search students"
             />
           </div>
-          <div className="mb-3 flex gap-2 text-sm">
-            <Button variant={view === 'all' ? 'primary' : 'outline'} size="sm" onClick={() => setView('all')}>All people</Button>
-            <Button variant={view === 'groups' ? 'primary' : 'outline'} size="sm" onClick={() => setView('groups')}>Students by year and team</Button>
+          <div className="mb-3">
+            <p className="mb-2 text-[13px] font-semibold">Students by year and team</p>
+            <div className="flex flex-wrap gap-2 text-sm" role="tablist" aria-label="Filter by year">
+              {yearTabs.map((tab) => (
+                <Button
+                  key={tab.key}
+                  role="tab"
+                  aria-selected={yearFilter === tab.key}
+                  variant={yearFilter === tab.key ? 'primary' : 'outline'}
+                  size="sm"
+                  onClick={() => updateParams({ year: tab.key })}
+                >
+                  {tab.label} · {tab.count} {tab.count === 1 ? 'student' : 'students'}
+                </Button>
+              ))}
+            </div>
           </div>
           {isLoading ? (
             <SkeletonList count={3} />
@@ -465,36 +561,27 @@ export function ManageUsers() {
             <p className="text-sm text-danger">
               Could not load users. <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>Retry</Button>
             </p>
+          ) : groups.length === 0 ? (
+            <p className="py-4 text-sm text-muted-foreground">
+              {allStudents.length === 0 ? 'No students yet.' : 'No student matches this filter.'}
+            </p>
           ) : (
-            view === 'groups' ? (
-              <div className="space-y-5">
-                {groupByYearAndTeam(allUsers.filter((u) => u.role === 'student')).map((group) => (
-                  <section key={group.year} className="space-y-2">
-                    <h3 className="text-sm font-semibold">
-                      {group.year === 'other' ? 'Year not set' : group.year} · {group.count} students
-                    </h3>
-                    {group.teams.map((team) => (
-                      <details key={team.key || 'no-team'} className="rounded-md border border-line" open>
-                        <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-                          {team.name} · {team.members.length} {team.members.length === 1 ? 'member' : 'members'}
-                        </summary>
-                        <ul className="divide-y divide-line px-3">{team.members.map(renderUser)}</ul>
-                      </details>
-                    ))}
-                  </section>
-                ))}
-              </div>
-            ) : (
-              <ul className="divide-y">
-                {allUsers.map(renderUser)}
-              </ul>
-            )
-          )}
-          {hasNextPage && (
-            <div className="mt-3 text-center">
-              <Button variant="outline" size="sm" onClick={() => fetchNextPage()} disabled={isLoading}>
-                Load more
-              </Button>
+            <div className="space-y-5">
+              {groups.map((group) => (
+                <section key={group.year} className="space-y-2">
+                  <h3 className="text-sm font-semibold">
+                    {group.year === 'other' ? 'Year not set' : group.year} · {group.count} {group.count === 1 ? 'student' : 'students'}
+                  </h3>
+                  {group.teams.map((team) => (
+                    <details key={team.key || 'no-team'} className="rounded-md border border-line" open>
+                      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                        {team.name} · {team.members.length} {team.members.length === 1 ? 'student' : 'students'}
+                      </summary>
+                      <ul className="divide-y divide-line px-3">{team.members.map(renderUser)}</ul>
+                    </details>
+                  ))}
+                </section>
+              ))}
             </div>
           )}
         </CardContent>
@@ -504,99 +591,105 @@ export function ManageUsers() {
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={() => setEditing(null)}>
           <Card className="my-8 w-full max-w-2xl bg-background" onClick={(e) => e.stopPropagation()}>
             <CardHeader>
-              <CardTitle>Edit {editing.name}</CardTitle>
+              <CardTitle>{canEditAccess ? `Edit ${editing.name}` : `Reset password: ${editing.name}`}</CardTitle>
               <CardDescription>{editing.email}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="edit-name" className="label">Name</label>
-                <Input id="edit-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-email" className="label">Email</label>
-                <Input id="edit-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-role" className="label">Role</label>
-                <select
-                  id="edit-role"
-                  value={form.role}
-                  disabled={editing?.id === me?.id}
-                  onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
-                  className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm disabled:opacity-60"
-                >
-                  <option value="student">Student</option>
-                  <option value="faculty">Faculty</option>
-                  <option value="admin">Admin</option>
-                </select>
-                {editing?.id === me?.id && (
-                  <p className="mt-1 text-[11.5px] text-muted-foreground">You cannot change your own role.</p>
-                )}
-              </div>
-              <div>
-                <label htmlFor="edit-designation" className="label">Designation</label>
-                <Input id="edit-designation" list="designation-options" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder="Pick or type a designation" disabled={form.role === 'student'} />
-              </div>
-              <label className="flex items-center gap-2 pb-2 text-[13px]">
-                <input
-                  type="checkbox"
-                  checked={form.isCounsellor}
-                  onChange={(e) => setForm({ ...form, isCounsellor: e.target.checked })}
-                  disabled={form.role === 'student'}
-                />
-                Student counsellor
-              </label>
-              <div>
-                <label htmlFor="edit-dept" className="label">Department / branch</label>
-                <Input id="edit-dept" value={form.dept} onChange={(e) => setForm({ ...form, dept: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-phone" className="label">Phone</label>
-                <Input id="edit-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-year" className="label">Year</label>
-                <Input id="edit-year" placeholder="Y23 / Y24 / Y25" maxLength={3} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-student-id" className="label">Student ID</label>
-                <Input id="edit-student-id" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-emp-id" className="label">Employee ID</label>
-                <Input id="edit-emp-id" value={form.empId} onChange={(e) => setForm({ ...form, empId: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-callsign" className="label">Call sign</label>
-                <Input id="edit-callsign" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-team" className="label">Team</label>
-                <Input id="edit-team" value={form.teamName} onChange={(e) => setForm({ ...form, teamName: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="edit-counsellor" className="label">Assigned counsellor</label>
-                <select
-                  id="edit-counsellor"
-                  value={form.counsellorId}
-                  onChange={(e) => setForm({ ...form, counsellorId: e.target.value })}
-                  className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
-                >
-                  <option value="">Not assigned</option>
-                  {counsellors.map((c) => (
-                    <option key={c.id} value={c.id}>{c.display_name || c.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="edit-password" className="label">Set new password (optional)</label>
-                <Input id="edit-password" type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Leave blank to keep" />
-              </div>
+              {canEditAccess && (
+                <>
+                  <div>
+                    <label htmlFor="edit-name" className="label">Name</label>
+                    <Input id="edit-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-email" className="label">Email</label>
+                    <Input id="edit-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-role" className="label">Role</label>
+                    <select
+                      id="edit-role"
+                      value={form.role}
+                      disabled={editing?.id === me?.id}
+                      onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
+                      className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm disabled:opacity-60"
+                    >
+                      <option value="student">Student</option>
+                      <option value="faculty">Faculty</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                    {editing?.id === me?.id && (
+                      <p className="mt-1 text-[11.5px] text-muted-foreground">You cannot change your own role.</p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="edit-designation" className="label">Designation</label>
+                    <Input id="edit-designation" list="designation-options" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder="Pick or type a designation" disabled={form.role === 'student'} />
+                  </div>
+                  <label className="flex items-center gap-2 pb-2 text-[13px]">
+                    <input
+                      type="checkbox"
+                      checked={form.isCounsellor}
+                      onChange={(e) => setForm({ ...form, isCounsellor: e.target.checked })}
+                      disabled={form.role === 'student'}
+                    />
+                    Student counsellor
+                  </label>
+                  <div>
+                    <label htmlFor="edit-dept" className="label">Department / branch</label>
+                    <Input id="edit-dept" value={form.dept} onChange={(e) => setForm({ ...form, dept: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-phone" className="label">Phone</label>
+                    <Input id="edit-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-year" className="label">Year</label>
+                    <Input id="edit-year" placeholder="Y23 / Y24 / Y25" maxLength={3} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-student-id" className="label">Student ID</label>
+                    <Input id="edit-student-id" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-emp-id" className="label">Employee ID</label>
+                    <Input id="edit-emp-id" value={form.empId} onChange={(e) => setForm({ ...form, empId: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-callsign" className="label">Call sign</label>
+                    <Input id="edit-callsign" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-team" className="label">Team</label>
+                    <Input id="edit-team" value={form.teamName} onChange={(e) => setForm({ ...form, teamName: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-counsellor" className="label">Assigned counsellor</label>
+                    <select
+                      id="edit-counsellor"
+                      value={form.counsellorId}
+                      onChange={(e) => setForm({ ...form, counsellorId: e.target.value })}
+                      className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
+                    >
+                      <option value="">Not assigned</option>
+                      {counsellors.map((c) => (
+                        <option key={c.id} value={c.id}>{c.display_name || c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
+              {canResetAccounts && (
+                <div className={canEditAccess ? '' : 'sm:col-span-2'}>
+                  <label htmlFor="edit-password" className="label">Set new password (optional)</label>
+                  <Input id="edit-password" type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Leave blank to keep" />
+                </div>
+              )}
 
               <div className="mt-2 flex justify-end gap-2 border-t border-line pt-3 sm:col-span-2">
                 <Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-                <Button onClick={submitEdit} disabled={updateMutation.isPending}>
-                  {updateMutation.isPending ? 'Saving…' : 'Save changes'}
+                <Button onClick={submitEdit} disabled={updateMutation.isPending || !canSaveEdit}>
+                  {updateMutation.isPending ? 'Saving…' : canEditAccess ? 'Save changes' : 'Reset password'}
                 </Button>
               </div>
             </CardContent>

@@ -1,12 +1,15 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import {
   CreateFacultySchema,
   UpdateProfileStatusSchema,
   PaginationQuerySchema,
   ApprovalStepSchema,
-  UpdateApprovalStepSchema
+  UpdateApprovalStepSchema,
+  SYSTEM_ADMIN_ID,
+  type PermissionKey
 } from '@cii/shared';
+import { hasPermission } from '../services/permissions';
 import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
@@ -14,13 +17,25 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse, mapSupabaseError } from '../utils/response';
 import { listFaculty } from '../services/approvals';
 import { encryptSecret, decryptSecret } from '../services/secrets';
-import { historyCount } from '../services/removal';
+import { removePerson } from '../services/removal';
 import { studentRows, approvalRows } from '../services/reports';
 import { canonicalDesignation } from '../services/designations';
 import { sha256Hex } from '../services/mfa';
 import type { Env } from '../config';
 
 const admin = new Hono<{ Bindings: Env }>();
+
+// Admins hold every permission. A faculty member can get these keys as a
+// "second administrator" from the Permissions page.
+async function canOne(c: Context<{ Bindings: Env }>, keys: PermissionKey[]): Promise<boolean> {
+  const profile = c.get('profile');
+  if (!profile) return false;
+  if (profile.role === 'admin') return true;
+  for (const key of keys) {
+    if (await hasPermission(c.env, profile, key)) return true;
+  }
+  return false;
+}
 
 // Strong, unique temporary password for a new faculty account.
 function generateTemporaryPassword(): string {
@@ -32,13 +47,21 @@ function generateTemporaryPassword(): string {
 admin.get(
   '/users',
   requireAuth,
-  requireRole('admin'),
   zValidator('query', PaginationQuerySchema),
   async (c) => {
+    if (!(await canOne(c, ['admin.access.manage', 'admin.accounts.reset']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view accounts.');
+    }
     const { limit, cursor, status, search } = c.req.valid('query');
     const supabase = getSupabase(c.env);
 
-    let query = supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(limit);
+    // The built-in system administrator is never part of people lists.
+    let query = supabase
+      .from('profiles')
+      .select('*')
+      .neq('id', SYSTEM_ADMIN_ID)
+      .order('created_at', { ascending: false })
+      .limit(limit);
     if (status) {
       query = query.eq('status', status);
     }
@@ -69,14 +92,43 @@ admin.get(
   }
 );
 
+// Every student for the People page, grouped by year on the client.
+// Counts are always by number of students.
+admin.get('/students', requireAuth, async (c) => {
+  if (!(await canOne(c, ['admin.access.manage', 'admin.accounts.reset']))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view students.');
+  }
+  const supabase = getSupabase(c.env);
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, role, status, name, dept, email, avatar_url, display_name, emp_id, student_id, year, phone, team_name, counsellor_id, is_counsellor, designation, must_change_password, mfa_enabled, created_at, updated_at')
+    .eq('role', 'student')
+    .neq('id', SYSTEM_ADMIN_ID)
+    .order('name', { ascending: true })
+    .limit(2000);
+  if (error) {
+    return errorResponse(c, 500, 'DB_ERROR', 'Could not fetch students.');
+  }
+  const students = data || [];
+  const counts: Record<string, number> = { all: students.length, Y23: 0, Y24: 0, Y25: 0, other: 0 };
+  for (const s of students) {
+    const text = String(s.year || '').trim().toUpperCase();
+    const key = text === 'Y23' || text === 'Y24' || text === 'Y25' ? text : 'other';
+    counts[key] += 1;
+  }
+  return c.json({ data: students, counts });
+});
+
 // Admin Create Faculty Account
 admin.post(
   '/faculty',
   requireAuth,
-  requireRole('admin'),
   rateLimit({ max: 10, windowSeconds: 60 }),
   zValidator('json', CreateFacultySchema),
   async (c) => {
+    if (!(await canOne(c, ['admin.access.manage']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to create accounts.');
+    }
     const adminUser = c.get('authUser');
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
@@ -145,13 +197,44 @@ admin.post(
 admin.patch(
   '/users/:id',
   requireAuth,
-  requireRole('admin'),
   zValidator('json', UpdateProfileStatusSchema),
   async (c) => {
     const adminUser = c.get('authUser');
     const body = c.req.valid('json');
     const userId = c.req.param('id');
     const supabase = getSupabase(c.env);
+
+    // Access changes and password resets need their own permission.
+    const touchesPassword = !!body.password;
+    const touchesAccess = [
+      body.role,
+      body.status,
+      body.designation,
+      body.isCounsellor,
+      body.name,
+      body.dept,
+      body.phone,
+      body.year,
+      body.studentId,
+      body.empId,
+      body.displayName,
+      body.avatarUrl,
+      body.teamName,
+      body.counsellorId,
+      body.email
+    ].some((value) => value !== undefined);
+    if (touchesAccess && !(await canOne(c, ['admin.access.manage']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to change account access.');
+    }
+    if (touchesPassword && !(await canOne(c, ['admin.accounts.reset']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to reset account passwords.');
+    }
+    if (!touchesAccess && !touchesPassword && !(await canOne(c, ['admin.access.manage', 'admin.accounts.reset']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to edit accounts.');
+    }
+    if (userId === SYSTEM_ADMIN_ID && adminUser.id !== SYSTEM_ADMIN_ID) {
+      return errorResponse(c, 403, 'PROTECTED_ACCOUNT', 'The system administrator account is protected.');
+    }
 
     const { data: existing, error: fetchErr } = await supabase.from('profiles').select('*').eq('id', userId).single();
     if (fetchErr || !existing) {
@@ -259,13 +342,15 @@ admin.patch(
   }
 );
 
-// Admin Audit Logs viewer
+// Admin Audit Logs viewer. Also open to a second administrator with admin.logs.view.
 admin.get(
   '/audit-logs',
   requireAuth,
-  requireRole('admin'),
   zValidator('query', PaginationQuerySchema),
   async (c) => {
+    if (!(await canOne(c, ['admin.logs.view']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view logs.');
+    }
     const { limit, cursor } = c.req.valid('query');
     const supabase = getSupabase(c.env);
 
@@ -295,7 +380,10 @@ admin.get(
 );
 
 // Excel-ready report rows. The browser builds the .xlsx file.
-admin.get('/report/:kind', requireAuth, requireRole('admin'), async (c) => {
+admin.get('/report/:kind', requireAuth, async (c) => {
+  if (!(await canOne(c, ['admin.access.manage']))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to download reports.');
+  }
   const kind = c.req.param('kind');
   const rows = kind === 'students' ? await studentRows(c.env) : kind === 'approvals' ? await approvalRows(c.env) : null;
   if (!rows) return errorResponse(c, 400, 'INVALID_REPORT', 'Unknown report. Use students or approvals.');
@@ -307,8 +395,10 @@ admin.get('/report/:kind', requireAuth, requireRole('admin'), async (c) => {
 admin.get(
   '/export/:entity',
   requireAuth,
-  requireRole('admin'),
   async (c) => {
+    if (!(await canOne(c, ['admin.access.manage']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to export data.');
+    }
     const adminUser = c.get('authUser');
     const entity = c.req.param('entity');
     const supabase = getSupabase(c.env);
@@ -354,8 +444,8 @@ admin.get(
   }
 );
 
-// Remove a person and their login. Refused when request or approval history
-// would be broken, so audit records are never silently lost.
+// Remove a person and their login. Linked requests, approvals, documents and
+// files are deleted too, even when the person has history.
 admin.delete('/users/:id', requireAuth, requireRole('admin'), async (c) => {
   const adminUser = c.get('authUser');
   const userId = c.req.param('id');
@@ -363,6 +453,9 @@ admin.delete('/users/:id', requireAuth, requireRole('admin'), async (c) => {
 
   if (userId === adminUser.id) {
     return errorResponse(c, 400, 'SELF_REMOVE', 'You cannot remove your own account.');
+  }
+  if (userId === SYSTEM_ADMIN_ID) {
+    return errorResponse(c, 400, 'PROTECTED_ACCOUNT', 'The system administrator account is protected.');
   }
   const { data: target } = await supabase.from('profiles').select('id, role, name, email').eq('id', userId).single();
   if (!target) {
@@ -372,24 +465,26 @@ admin.delete('/users/:id', requireAuth, requireRole('admin'), async (c) => {
     return errorResponse(c, 400, 'ADMIN_REMOVE', 'Admin accounts cannot be removed here.');
   }
 
-  const used = await historyCount(supabase, userId);
-  if (used > 0) {
-    return errorResponse(c, 409, 'HAS_HISTORY', `This account has ${used} linked request or approval record(s). It cannot be removed without losing history.`);
-  }
-
-  const { error } = await supabase.auth.admin.deleteUser(userId);
-  if (error) {
+  const removed = await removePerson(c.env, userId);
+  if (!removed.ok) {
+    console.error('REMOVE_USER failed:', removed.message);
     return errorResponse(c, 500, 'REMOVE_FAILED', 'Could not remove this account.');
   }
 
-  await logAudit(c.env, adminUser.id, 'REMOVE_USER', 'profiles', userId, { role: target.role, name: target.name, email: target.email }, null, c.req.header('CF-Connecting-IP') || '');
-  return c.json({ success: true });
+  await logAudit(c.env, adminUser.id, 'REMOVE_USER', 'profiles', userId, { role: target.role, name: target.name, email: target.email }, removed.summary, c.req.header('CF-Connecting-IP') || '');
+  return c.json({ success: true, removed: removed.summary });
 });
 
 // Show the temporary password again until the faculty member replaces it.
-admin.get('/users/:id/temp-password', requireAuth, requireRole('admin'), async (c) => {
+admin.get('/users/:id/temp-password', requireAuth, async (c) => {
+  if (!(await canOne(c, ['admin.accounts.reset']))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view temporary passwords.');
+  }
   const adminUser = c.get('authUser');
   const userId = c.req.param('id');
+  if (userId === SYSTEM_ADMIN_ID) {
+    return errorResponse(c, 403, 'PROTECTED_ACCOUNT', 'The system administrator account is protected.');
+  }
   const supabase = getSupabase(c.env);
 
   const { data: profile } = await supabase
@@ -530,9 +625,15 @@ admin.delete('/approval-steps/:id', requireAuth, requireRole('admin'), async (c)
 });
 
 // Secure, auditable MFA reset. The faculty member must enrol again.
-admin.post('/users/:id/mfa-reset', requireAuth, requireRole('admin'), async (c) => {
+admin.post('/users/:id/mfa-reset', requireAuth, async (c) => {
+  if (!(await canOne(c, ['admin.accounts.reset']))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to reset accounts.');
+  }
   const adminUser = c.get('authUser');
   const userId = c.req.param('id');
+  if (userId === SYSTEM_ADMIN_ID) {
+    return errorResponse(c, 403, 'PROTECTED_ACCOUNT', 'The system administrator account is protected.');
+  }
   const supabase = getSupabase(c.env);
 
   const { data: existing } = await supabase.from('profiles').select('*').eq('id', userId).single();

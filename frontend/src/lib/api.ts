@@ -9,8 +9,24 @@ export function apiUrl(path: string): string {
 }
 
 export interface ApiError {
-  error: { code: string; message: string };
+  error: { code?: string; message?: string; issues?: Array<{ message?: string }> };
   status: number;
+}
+
+// Server errors usually carry { error: { code, message } }. Older validation
+// responses carry { error: { issues: [...] } }. Read both so the admin sees the
+// real reason when an upload or save fails.
+function readErrorMessage(body: unknown, fallback: string): string {
+  const err = (body as ApiError | null)?.error;
+  if (err?.message) return err.message;
+  if (Array.isArray(err?.issues) && err.issues.length > 0) {
+    const text = err.issues
+      .map((issue) => issue?.message)
+      .filter(Boolean)
+      .join('; ');
+    if (text) return text;
+  }
+  return fallback;
 }
 
 export class ApiRequestError extends Error {
@@ -106,7 +122,7 @@ export async function request<T>(
     if (code === 'MFA_REQUIRED') {
       sessionStorage.removeItem('mfaToken');
     }
-    throw new ApiRequestError(res.status, code, errBody?.error?.message || res.statusText);
+    throw new ApiRequestError(res.status, code, readErrorMessage(data, res.statusText || 'The request failed.'));
   }
 
   return data as T;
@@ -127,8 +143,9 @@ export async function requestUpload<T>(path: string, formData: FormData): Promis
   );
 
   if (!res.ok) {
-    const errBody = (await res.json().catch(() => null)) as ApiError | null;
-    throw new ApiRequestError(res.status, errBody?.error?.code || 'UPLOAD_FAILED', errBody?.error?.message || 'Upload failed');
+    const body = await res.json().catch(() => null);
+    const errBody = body as ApiError | null;
+    throw new ApiRequestError(res.status, errBody?.error?.code || 'UPLOAD_FAILED', readErrorMessage(body, 'Upload failed'));
   }
 
   return res.json();

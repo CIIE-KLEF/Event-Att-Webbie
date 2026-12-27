@@ -242,7 +242,24 @@ events.post('/import', rateLimit({ max: 10, windowSeconds: 60 }), zValidator('js
     results.push({ row: i + 1, title: row.title, status: 'created', id: saved.id });
   }
 
-  await logAudit(c.env, actor.id, 'EVENT_IMPORT', 'events', '', null, { created, skipped, invalid });
+  // Keep the failure reasons in the log for the admin and for the faculty member
+  // who imported the file.
+  const issues = results
+    .filter((r) => r.status !== 'created')
+    .map((r) => ({
+      row: r.row,
+      title: r.title,
+      type: r.status === 'skipped' ? 'duplicate' : 'invalid',
+      message: r.reason || (r.errors && r.errors.length > 0 ? r.errors.join('; ') : 'Row was not imported.')
+    }));
+  await logAudit(c.env, actor.id, 'EVENT_IMPORT', 'events', '', null, {
+    status: issues.length > 0 ? 'needs_attention' : 'completed',
+    source: 'event_import',
+    created,
+    skipped,
+    invalid,
+    issues: issues.slice(0, 100)
+  });
   return c.json({ success: true, created, skipped, invalid, results });
 });
 

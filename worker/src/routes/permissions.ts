@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { FacultyPermissionsSchema, PERMISSION_KEYS, type PermissionKey } from '@cii/shared';
+import { FacultyPermissionsSchema, PERMISSION_KEYS, ADMIN_ONLY_PERMISSIONS, type PermissionKey } from '@cii/shared';
 import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { hasPermission, getGrantedPermissions, getEffectivePermissions } from '../services/permissions';
@@ -18,7 +18,11 @@ permissions.get('/me', async (c) => {
 
 async function canManage(c: Context<{ Bindings: Env }>): Promise<boolean> {
   const profile = c.get('profile');
-  return hasPermission(c.env, profile, 'faculty.permissions.manage');
+  if (profile.role === 'admin') return true;
+  return (
+    (await hasPermission(c.env, profile, 'faculty.permissions.manage')) ||
+    (await hasPermission(c.env, profile, 'admin.access.manage'))
+  );
 }
 
 // Faculty list with active permissions.
@@ -87,7 +91,10 @@ permissions.put('/faculty/:id', zValidator('json', FacultyPermissionsSchema), as
   const targetId = c.req.param('id');
   const body = c.req.valid('json');
   const actorIsAdmin = profile.role === 'admin';
-  const actorCanManage = actorIsAdmin || (await hasPermission(env, profile, 'faculty.permissions.manage'));
+  const actorCanManage =
+    actorIsAdmin ||
+    (await hasPermission(env, profile, 'faculty.permissions.manage')) ||
+    (await hasPermission(env, profile, 'admin.access.manage'));
 
   if (!actorCanManage) {
     return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to manage faculty permissions.');
@@ -106,8 +113,7 @@ permissions.put('/faculty/:id', zValidator('json', FacultyPermissionsSchema), as
   const currentSet = new Set(current);
 
   // Only an administrator can grant or revoke the privileged keys.
-  const adminOnly: PermissionKey[] = ['faculty.permissions.manage', 'admin.accounts.manage'];
-  if (!actorIsAdmin && adminOnly.some((k) => requested.has(k) !== currentSet.has(k))) {
+  if (!actorIsAdmin && ADMIN_ONLY_PERMISSIONS.some((k) => requested.has(k) !== currentSet.has(k))) {
     return errorResponse(c, 403, 'ADMIN_ONLY', 'Only an administrator can change this permission.');
   }
 
