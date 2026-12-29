@@ -42,13 +42,13 @@ export function StatCard({
       <button
         type="button"
         onClick={onClick}
-        className={`${toneClass} border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-600`}
+        className={`stat-3d ${toneClass} border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-600`}
       >
         {inner}
       </button>
     );
   }
-  return <div className={`${toneClass} border bg-card px-4 py-3`}>{inner}</div>;
+  return <div className={`stat-3d ${toneClass} border bg-card px-4 py-3`}>{inner}</div>;
 }
 
 export function TrendBars({
@@ -86,9 +86,9 @@ export function TrendBars({
                   </span>
                 </div>
                 <div className="mt-0.5 flex h-2.5 w-full overflow-hidden rounded-sm bg-muted">
-                  <span className="block bg-success" style={{ width: width(p.verified) }} />
-                  <span className="block bg-warning" style={{ width: width(p.approved) }} />
-                  <span className="block bg-primary-500" style={{ width: width(p.pending) }} />
+                  <span className="bar-3d block bg-success" style={{ width: width(p.verified) }} />
+                  <span className="bar-3d block bg-warning" style={{ width: width(p.approved) }} />
+                  <span className="bar-3d block bg-primary-500" style={{ width: width(p.pending) }} />
                 </div>
               </button>
             );

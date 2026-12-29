@@ -206,7 +206,7 @@ const cellBorders = [
 
 function CountCell({ label, value, index }: { label: string; value?: number; index: number }) {
   return (
-    <div className={`border-line px-5 py-5 ${cellBorders[index]}`}>
+    <div className={`stat-3d border-line px-5 py-5 ${cellBorders[index]}`}>
       <p className="text-[12px] font-medium text-muted-foreground">{label}</p>
       <p className="stat-value mt-1">{value ?? '—'}</p>
     </div>
