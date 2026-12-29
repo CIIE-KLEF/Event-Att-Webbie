@@ -1,6 +1,10 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      // One address only: any other *.pages.dev copy moves visitors to the main address.
+      if (location.hostname.endsWith('.pages.dev') && location.hostname !== 'hti-portal.pages.dev') location.replace('https://hti-portal.pages.dev' + location.pathname + location.search + location.hash);
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Student Requests &amp; Permissions · KL MDI&amp;E</title>

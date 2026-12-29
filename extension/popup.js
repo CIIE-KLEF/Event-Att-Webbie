@@ -1,4 +1,4 @@
-const PORTAL = 'https://ciie-portal.pages.dev/';
+const PORTAL = 'https://hti-portal.pages.dev/';
 const API = 'https://ciie-portal-api.ciieklef.workers.dev';
 const status = document.getElementById('status');
 const fillBtn = document.getElementById('fill');

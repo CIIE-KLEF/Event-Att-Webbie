@@ -57,7 +57,7 @@ export async function sendProofReminders(env: Env): Promise<{ sent: number; skip
     }
     const name = escapeHtml(r.student.name || 'there');
     const eventName = escapeHtml(r.event_name);
-    const link = `${env.APP_URL || 'https://ciie-portal.pages.dev'}/event/${r.id}`;
+    const link = `${env.APP_URL || 'https://hti-portal.pages.dev'}/event/${r.id}`;
     const ok = await sendEmail(
       env,
       r.student.email,

@@ -296,18 +296,19 @@ Health check: `/api/health`.
 
 Every frontend deploy goes to the `ciie-portal` Pages project in the official Cloudflare account
 `e007737c15b044f0552fe782099d53af` (`ciieklef@gmail.com`). The project serves
-`https://ciie-portal.pages.dev` and the custom domain `https://hti.ccwu.cc`. The API Worker in the same
-account is `https://ciie-portal-api.ciieklef.workers.dev`. Run the build from the repository root so
-`frontend/vite.config.ts` reads the root `.env` (it sets `envDir` to the parent folder).
+the single public address is `https://hti.ccwu.cc`. Any `*.pages.dev` visit is redirected there by
+`frontend/index.html`. The API Worker in the same account is `https://ciie-portal-api.ciieklef.workers.dev`
+(API only, not a site). Run the build from the repository root so `frontend/vite.config.ts` reads the root
+`.env` (it sets `envDir` to the parent folder).
 
 ```bash
-cd frontend
-VITE_API_URL=https://ciie-portal-api.ciieklef.workers.dev npm run build
+cd frontend && npm run build && cd ..
 CLOUDFLARE_ACCOUNT_ID=e007737c15b044f0552fe782099d53af \
-npx wrangler pages deploy dist --project-name=ciie-portal --branch=main
+npx wrangler pages deploy frontend/dist --project-name=ciie-portal --branch=main
 ```
 
-That updates both `ciie-portal.pages.dev` and `hti.ccwu.cc` at the same time. The previous Pages
+Run the Pages deploy from the repository root: `frontend/wrangler.toml` holds `account_id`, which Pages rejects.
+The deploy updates `hti.ccwu.cc`. The previous Pages
 deployment (`48940a23` on 27 Dec 2026) and the old Worker on account `ade99daa2e4b1300f16396c89d4aeb98`
 stay available for rollback until removal is approved.
 
