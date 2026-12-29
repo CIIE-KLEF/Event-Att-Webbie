@@ -1,0 +1,8 @@
+# Cloudflare Pages configuration for the CIIE Student Portal frontend.
+# Deploy with:  npm run deploy  (from the frontend folder)
+# or:          npm run deploy:web  (from the project root)
+
+name = "ciie-portal"
+account_id = "e007737c15b044f0552fe782099d53af"
+compatibility_date = "2024-12-01"
+pages_build_output_dir = "dist"

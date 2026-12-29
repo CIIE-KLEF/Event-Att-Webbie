@@ -14,7 +14,8 @@
     "dev:worker": "npm run dev -w @cii/worker",
     "dev:frontend": "npm run dev -w @cii/frontend",
     "build": "npm run build -w @cii/frontend",
-    "deploy:worker": "npm run deploy -w @cii/worker"
+    "deploy:worker": "npm run deploy -w @cii/worker",
+    "deploy:web": "npm run deploy -w @cii/frontend"
   },
   "devDependencies": {
     "vitest": "^2.0.0",

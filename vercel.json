@@ -3,6 +3,11 @@
   "outputDirectory": "frontend/dist",
   "installCommand": "npm ci",
   "framework": "vite",
+  "env": {
+    "VITE_API_URL": "https://ciie-portal-api.ciieklef.workers.dev",
+    "VITE_SUPABASE_URL": "https://pcvdveneytcbzwsskgtp.supabase.co",
+    "VITE_SUPABASE_ANON_KEY": "sb_publishable_uFhpAb_ezb7KlAE_a3ZaBA_ACgZ169t"
+  },
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ]
