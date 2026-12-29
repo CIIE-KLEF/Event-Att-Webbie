@@ -14,6 +14,9 @@ import importRoutes from './routes/import';
 import eventsRoutes from './routes/events';
 import permissionsRoutes from './routes/permissions';
 import publicEvents from './routes/publicEvents';
+import notificationsRoutes from './routes/notifications';
+import mentorRoutes from './routes/mentor';
+import mentorAdminRoutes from './routes/mentorAdmin';
 import { requireAuth, requireOnboarding } from './middleware/auth';
 import { getSupabase } from './services/db';
 import { sendProofReminders } from './services/proofReminder';
@@ -67,6 +70,9 @@ protectedRoutes.route('/faculty', facultyRoutes);
 protectedRoutes.route('/profile', profileRoutes);
 protectedRoutes.route('/events', eventsRoutes);
 protectedRoutes.route('/permissions', permissionsRoutes);
+protectedRoutes.route('/notifications', notificationsRoutes);
+protectedRoutes.route('/mentor', mentorRoutes);
+protectedRoutes.route('/admin/mentor', mentorAdminRoutes);
 
 app.route('/api', protectedRoutes);
 

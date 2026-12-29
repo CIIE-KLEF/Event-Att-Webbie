@@ -3,7 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './hooks/useAuth';
 import { AppShell } from './components/layout/AppShell';
 import { AppLoading, AuthErrorState } from './components/common/Loading';
-import type { UserRole } from '@shared/types';
+import type { PermissionKey, UserRole } from '@shared/types';
 import { roleHome } from './lib/roles';
 
 // Pages load on first visit, so the login page downloads only what it needs.
@@ -37,7 +37,6 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, n
       })
   );
 
-const LandingPage = page(() => import('./pages/Landing'), 'LandingPage');
 const LoginPage = page(() => import('./pages/Login'), 'LoginPage');
 const SignupPage = page(() => import('./pages/Signup'), 'SignupPage');
 const ProfilePage = page(() => import('./pages/Profile'), 'ProfilePage');
@@ -61,6 +60,10 @@ const MyLogs = page(() => import('./pages/admin/AuditLog'), 'MyLogs');
 const ManageEvents = page(() => import('./pages/admin/ManageEvents'), 'ManageEvents');
 const EventEditor = page(() => import('./pages/admin/EventEditor'), 'EventEditor');
 const FacultyPermissions = page(() => import('./pages/admin/FacultyPermissions'), 'FacultyPermissions');
+const AdminAnalytics = page(() => import('./pages/admin/AdminAnalytics'), 'AdminAnalytics');
+const MentorMappings = page(() => import('./pages/admin/MentorMappings'), 'MentorMappings');
+const MentorDashboard = page(() => import('./pages/faculty/MentorDashboard'), 'MentorDashboard');
+const NotificationsPage = page(() => import('./pages/Notifications'), 'Notifications');
 const MfaChallengePage = page(() => import('./pages/MfaChallenge'), 'MfaChallengePage');
 const PasswordSetupPage = page(() => import('./pages/onboarding/PasswordSetup'), 'PasswordSetupPage');
 const MfaSetupPage = page(() => import('./pages/onboarding/MfaSetup'), 'MfaSetupPage');
@@ -70,6 +73,15 @@ function PageWrapper({ children }: { children: ReactNode }) {
 }
 
 const roleRedirect = roleHome;
+
+function PublicEntry() {
+  const { profile, status } = useAuth();
+  if (status === 'initialising') return <AppLoading label="Checking your session…" />;
+  if (status === 'authenticated' && profile) {
+    return <Navigate to={roleHome(profile.role)} replace />;
+  }
+  return <LoginPage />;
+}
 
 function AuthGuard({ children, roles }: { children: ReactNode; roles?: UserRole[] }) {
   const { profile, status, error, retry } = useAuth();
@@ -102,12 +114,24 @@ function AuthGuard({ children, roles }: { children: ReactNode; roles?: UserRole[
   return <>{children}</>;
 }
 
+// Permission gate for manual URLs. The Worker still enforces every permission.
+function PermissionGuard({ children, anyOf }: { children: ReactNode; anyOf: PermissionKey[] }) {
+  const { profile } = useAuth();
+  if (!profile) return null;
+  if (profile.role === 'admin') return <>{children}</>;
+  const granted = profile.permissions || [];
+  if (profile.role === 'faculty' && anyOf.some((key) => granted.includes(key))) {
+    return <>{children}</>;
+  }
+  return <Navigate to={roleRedirect(profile.role)} replace />;
+}
+
 export default function App() {
   return (
     <Suspense fallback={<AppLoading />}>
       <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<LoginPage />} />
+        <Route path="/" element={<PublicEntry />} />
+        <Route path="/login" element={<PublicEntry />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ForgotPasswordPage />} />
@@ -124,6 +148,7 @@ export default function App() {
           }
         >
           <Route path="/profile" element={<PageWrapper><ProfilePage /></PageWrapper>} />
+          <Route path="/notifications" element={<PageWrapper><NotificationsPage /></PageWrapper>} />
           <Route path="/events" element={<PageWrapper><EventsPage /></PageWrapper>} />
           <Route path="/events/:eventId" element={<PageWrapper><EventDetailPage /></PageWrapper>} />
           <Route path="/event/:id" element={<PageWrapper><RequestDetailPage /></PageWrapper>} />
@@ -154,6 +179,7 @@ export default function App() {
           <Route path="/faculty/students" element={<PageWrapper><MyStudents /></PageWrapper>} />
           <Route path="/faculty/decided" element={<PageWrapper><MyDecisions /></PageWrapper>} />
           <Route path="/faculty/logs" element={<PageWrapper><MyLogs /></PageWrapper>} />
+          <Route path="/faculty/mentees" element={<PageWrapper><MentorDashboard /></PageWrapper>} />
         </Route>
 
         {/* Faculty with permissions and Admins: event management + permissions */}
@@ -164,12 +190,12 @@ export default function App() {
             </AuthGuard>
           }
         >
-          <Route path="/admin/events" element={<PageWrapper><ManageEvents /></PageWrapper>} />
-          <Route path="/admin/events/new" element={<PageWrapper><EventEditor /></PageWrapper>} />
-          <Route path="/admin/events/:eventId" element={<PageWrapper><EventEditor /></PageWrapper>} />
-          <Route path="/admin/permissions" element={<PageWrapper><FacultyPermissions /></PageWrapper>} />
-          <Route path="/admin/users" element={<PageWrapper><ManageUsers /></PageWrapper>} />
-          <Route path="/admin/audit" element={<PageWrapper><AuditLog /></PageWrapper>} />
+          <Route path="/admin/events" element={<PageWrapper><PermissionGuard anyOf={['events.view.own', 'events.view.all']}><ManageEvents /></PermissionGuard></PageWrapper>} />
+          <Route path="/admin/events/new" element={<PageWrapper><PermissionGuard anyOf={['events.create']}><EventEditor /></PermissionGuard></PageWrapper>} />
+          <Route path="/admin/events/:eventId" element={<PageWrapper><PermissionGuard anyOf={['events.view.own', 'events.view.all', 'events.create']}><EventEditor /></PermissionGuard></PageWrapper>} />
+          <Route path="/admin/permissions" element={<PageWrapper><PermissionGuard anyOf={['faculty.permissions.manage', 'admin.access.manage']}><FacultyPermissions /></PermissionGuard></PageWrapper>} />
+          <Route path="/admin/users" element={<PageWrapper><PermissionGuard anyOf={['admin.accounts.reset', 'admin.access.manage']}><ManageUsers /></PermissionGuard></PageWrapper>} />
+          <Route path="/admin/audit" element={<PageWrapper><PermissionGuard anyOf={['admin.logs.view']}><AuditLog /></PermissionGuard></PageWrapper>} />
         </Route>
 
         {/* Admin */}
@@ -183,6 +209,8 @@ export default function App() {
           <Route path="/admin/requests" element={<PageWrapper><AllRequests /></PageWrapper>} />
           <Route path="/admin/import" element={<PageWrapper><ImportStudents /></PageWrapper>} />
           <Route path="/admin/settings" element={<PageWrapper><ApprovalSetup /></PageWrapper>} />
+          <Route path="/admin/analytics" element={<PageWrapper><AdminAnalytics /></PageWrapper>} />
+          <Route path="/admin/mentor-mappings" element={<PageWrapper><MentorMappings /></PageWrapper>} />
         </Route>
 
         <Route path="*" element={<ErrorPage />} />

@@ -1,15 +1,22 @@
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
 import {
   CreateFacultySchema,
+  CreateStudentSchema,
   UpdateProfileStatusSchema,
+  BulkUpdateStudentsSchema,
+  BulkDeleteStudentsSchema,
   PaginationQuerySchema,
   ApprovalStepSchema,
   UpdateApprovalStepSchema,
   SYSTEM_ADMIN_ID,
+  PERMISSION_KEYS,
+  secondaryAdminEditBlock,
   type PermissionKey
 } from '@cii/shared';
-import { hasPermission } from '../services/permissions';
+import { hasPermission, getGrantedPermissions } from '../services/permissions';
+import { queryAuditLogs } from '../services/auditQuery';
 import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
@@ -17,7 +24,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse, mapSupabaseError } from '../utils/response';
 import { listFaculty } from '../services/approvals';
 import { encryptSecret, decryptSecret } from '../services/secrets';
-import { removePerson } from '../services/removal';
+import { removePerson, cleanupOrphanLogin } from '../services/removal';
 import { studentRows, approvalRows } from '../services/reports';
 import { canonicalDesignation } from '../services/designations';
 import { sha256Hex } from '../services/mfa';
@@ -101,7 +108,7 @@ admin.get('/students', requireAuth, async (c) => {
   const supabase = getSupabase(c.env);
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, role, status, name, dept, email, avatar_url, display_name, emp_id, student_id, year, phone, team_name, counsellor_id, is_counsellor, designation, must_change_password, mfa_enabled, created_at, updated_at')
+    .select('id, role, status, name, dept, email, avatar_url, display_name, emp_id, student_id, year, program_type, phone, team_name, counsellor_id, is_counsellor, designation, must_change_password, mfa_enabled, created_at, updated_at')
     .eq('role', 'student')
     .neq('id', SYSTEM_ADMIN_ID)
     .order('name', { ascending: true })
@@ -132,25 +139,79 @@ admin.post(
     const adminUser = c.get('authUser');
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
+    const email = body.email.trim().toLowerCase();
+
+    // Clear duplicate message before any login is created.
+    const { data: existingProfile } = await supabase
+      .from('profiles')
+      .select('id, role, email')
+      .eq('email', email)
+      .maybeSingle();
+    if (existingProfile) {
+      const detail = `An account with this email already exists (${existingProfile.role}). Use another email or edit the existing account.`;
+      await logAudit(c, adminUser.id, 'CREATE_FACULTY_FAILED', 'profiles', email, null, { error: detail, role: existingProfile.role }, '', {
+        status: 'failed',
+        error: detail,
+        targetLabel: email,
+        permissionResult: 'Allowed: admin.access.manage',
+        dbResult: 'Not started: duplicate email'
+      });
+      return errorResponse(c, 409, 'EMAIL_EXISTS', detail);
+    }
+
+    // Save the designation first. Any custom text is accepted by the database.
+    let designation: string;
+    try {
+      designation = await canonicalDesignation(c.env, body.designation);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Could not save the designation.';
+      await logAudit(c, adminUser.id, 'CREATE_FACULTY_FAILED', 'designations', email, null, { error: detail, designation: body.designation }, '', {
+        status: 'failed',
+        error: detail,
+        targetLabel: email
+      });
+      return errorResponse(c, 400, 'DESIGNATION_FAILED', `Could not save the designation: ${detail}`);
+    }
 
     const finalPassword = body.initialPassword || generateTemporaryPassword();
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
 
-    const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
-      email: body.email,
-      password: finalPassword,
-      email_confirm: true
-    });
+    const createLogin = () =>
+      supabase.auth.admin.createUser({
+        email,
+        password: finalPassword,
+        email_confirm: true,
+        user_metadata: { role: 'faculty', name: body.name }
+      });
+    let { data: userData, error: userErr } = await createLogin();
+    if (userErr && /already|registered|exists/i.test(userErr.message || '')) {
+      // A deleted profile can leave its login behind. Clear it, then try once more.
+      if (await cleanupOrphanLogin(c.env, email)) {
+        const retry = await createLogin();
+        userData = retry.data;
+        userErr = retry.error;
+      }
+    }
 
-    if (userErr || !userData) {
-      await logAudit(c.env, adminUser.id, 'CREATE_FACULTY_FAILED', 'auth', body.email, null, { error: userErr?.message });
-      return errorResponse(c, 400, 'USER_CREATION_FAILED', `Could not create user: ${userErr?.message || 'Unknown error'}`);
+    if (userErr || !userData?.user) {
+      const raw = userErr?.message || 'Unknown error';
+      const duplicate = /already|registered|exists/i.test(raw);
+      const detail = duplicate
+        ? 'This email already has a login for another account. Use another email or edit the existing account.'
+        : `Could not create the login: ${raw}`;
+      await logAudit(c, adminUser.id, 'CREATE_FACULTY_FAILED', 'auth', email, null, { error: raw }, '', {
+        status: 'failed',
+        error: raw,
+        targetLabel: email,
+        dbResult: 'Login creation failed'
+      });
+      return errorResponse(c, duplicate ? 409 : 400, duplicate ? 'EMAIL_EXISTS' : 'USER_CREATION_FAILED', detail);
     }
 
     const { error: profileErr } = await supabase.from('profiles').insert({
       id: userData.user.id,
       role: 'faculty',
-      designation: await canonicalDesignation(c.env, body.designation),
+      designation,
       is_counsellor: body.isCounsellor ?? false,
       must_change_password: true,
       temp_password_expires_at: expiresAt,
@@ -162,31 +223,224 @@ admin.post(
       emp_id: body.empId || null,
       phone: body.phone || null,
       display_name: body.displayName || null,
-      email: body.email
+      email
     });
 
     if (profileErr) {
-      await supabase.auth.admin.deleteUser(userData.user.id);
-      return errorResponse(c, 500, 'PROFILE_CREATION_FAILED', 'Could not create faculty profile.');
+      // Roll back the login so no partial or orphaned account stays behind.
+      const { error: rollbackErr } = await supabase.auth.admin.deleteUser(userData.user.id);
+      const raw = profileErr.message || 'Unknown database error';
+      const detail = `Could not create the faculty profile: ${raw}${rollbackErr ? '. The partial login could not be removed.' : ' The new login was removed.'}`;
+      await logAudit(c, adminUser.id, 'CREATE_FACULTY_FAILED', 'profiles', email, null, {
+        error: raw,
+        rollback: rollbackErr ? rollbackErr.message : 'login deleted'
+      }, '', {
+        status: 'failed',
+        error: raw,
+        targetLabel: email,
+        permissionResult: 'Allowed: admin.access.manage',
+        dbResult: rollbackErr ? `Profile insert failed; rollback failed: ${rollbackErr.message}` : 'Profile insert failed; login rolled back'
+      });
+      return errorResponse(c, 500, 'PROFILE_CREATION_FAILED', detail);
     }
 
     await logAudit(
-      c.env,
+      c,
       adminUser.id,
       'CREATE_FACULTY',
       'profiles',
       userData.user.id,
       null,
-      { role: 'faculty', designation: body.designation, name: body.name, dept: body.dept },
-      c.req.header('CF-Connecting-IP') || ''
+      { role: 'faculty', designation, name: body.name, dept: body.dept, email },
+      c.req.header('CF-Connecting-IP') || '',
+      {
+        targetLabel: body.name,
+        permissionResult: 'Allowed: admin.access.manage',
+        dbResult: 'Login and profile created',
+        timeline: [
+          { step: 'Checked duplicate email', ok: true },
+          { step: 'Saved designation', detail: designation, ok: true },
+          { step: 'Created login', ok: true },
+          { step: 'Created faculty profile', ok: true }
+        ]
+      }
     );
 
     return c.json(
       {
         success: true,
-        message: `Faculty account created for ${body.email}`,
+        email,
+        message: `Faculty account created for ${email}`,
         temporaryPassword: finalPassword,
         temporaryPasswordExpiresAt: expiresAt
+      },
+      201
+    );
+  }
+);
+
+// Admin Create Student Account
+admin.post(
+  '/students',
+  requireAuth,
+  rateLimit({ max: 10, windowSeconds: 60 }),
+  zValidator('json', CreateStudentSchema),
+  async (c) => {
+    if (!(await canOne(c, ['admin.access.manage']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to create accounts.');
+    }
+    const adminUser = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+    const email = body.email.trim().toLowerCase();
+    const studentId = body.studentId.trim();
+
+    const { data: existingProfile } = await supabase
+      .from('profiles')
+      .select('id, role, email')
+      .eq('email', email)
+      .maybeSingle();
+    if (existingProfile) {
+      const detail = `An account with this email already exists (${existingProfile.role}). Use another email or edit the existing account.`;
+      await logAudit(c, adminUser.id, 'CREATE_STUDENT_FAILED', 'profiles', email, null, { error: detail, role: existingProfile.role }, '', {
+        status: 'failed',
+        error: detail,
+        targetLabel: email,
+        permissionResult: 'Allowed: admin.access.manage',
+        dbResult: 'Not started: duplicate email'
+      });
+      return errorResponse(c, 409, 'EMAIL_EXISTS', detail);
+    }
+
+    const { data: existingId } = await supabase
+      .from('profiles')
+      .select('id, email')
+      .eq('student_id', studentId)
+      .maybeSingle();
+    if (existingId) {
+      const detail = `Student ID ${studentId} already belongs to ${existingId.email || 'another account'}.`;
+      await logAudit(c, adminUser.id, 'CREATE_STUDENT_FAILED', 'profiles', email, null, { error: detail, studentId }, '', {
+        status: 'failed',
+        error: detail,
+        targetLabel: email,
+        permissionResult: 'Allowed: admin.access.manage',
+        dbResult: 'Not started: duplicate student ID'
+      });
+      return errorResponse(c, 409, 'STUDENT_ID_EXISTS', detail);
+    }
+
+    if (body.counsellorId) {
+      const { data: counsellor } = await supabase
+        .from('profiles')
+        .select('id, role')
+        .eq('id', body.counsellorId)
+        .maybeSingle();
+      if (!counsellor || counsellor.role !== 'faculty') {
+        return errorResponse(c, 400, 'INVALID_COUNSELLOR', 'The selected counsellor is not a faculty account.');
+      }
+    }
+
+    const finalPassword = body.initialPassword || generateTemporaryPassword();
+
+    const createLogin = () =>
+      supabase.auth.admin.createUser({
+        email,
+        password: finalPassword,
+        email_confirm: true,
+        user_metadata: { role: 'student', name: body.name }
+      });
+    let { data: userData, error: userErr } = await createLogin();
+    if (userErr && /already|registered|exists/i.test(userErr.message || '')) {
+      // A deleted profile can leave its login behind. Clear it, then try once more.
+      if (await cleanupOrphanLogin(c.env, email)) {
+        const retry = await createLogin();
+        userData = retry.data;
+        userErr = retry.error;
+      }
+    }
+
+    if (userErr || !userData?.user) {
+      const raw = userErr?.message || 'Unknown error';
+      const duplicate = /already|registered|exists/i.test(raw);
+      const detail = duplicate
+        ? 'This email already has a login for another account. Use another email or edit the existing account.'
+        : `Could not create the login: ${raw}`;
+      await logAudit(c, adminUser.id, 'CREATE_STUDENT_FAILED', 'auth', email, null, { error: raw }, '', {
+        status: 'failed',
+        error: raw,
+        targetLabel: email,
+        dbResult: 'Login creation failed'
+      });
+      return errorResponse(c, duplicate ? 409 : 400, duplicate ? 'EMAIL_EXISTS' : 'USER_CREATION_FAILED', detail);
+    }
+
+    const { error: profileErr } = await supabase.from('profiles').insert({
+      id: userData.user.id,
+      role: 'student',
+      status: 'active',
+      name: body.name,
+      dept: body.dept,
+      student_id: studentId,
+      year: body.year,
+      program_type: body.programType || null,
+      phone: body.phone || null,
+      team_name: body.teamName || null,
+      counsellor_id: body.counsellorId || null,
+      email
+    });
+
+    if (profileErr) {
+      const { error: rollbackErr } = await supabase.auth.admin.deleteUser(userData.user.id);
+      const raw = profileErr.message || 'Unknown database error';
+      const detail = `Could not create the student profile: ${raw}${rollbackErr ? '. The partial login could not be removed.' : ' The new login was removed.'}`;
+      await logAudit(c, adminUser.id, 'CREATE_STUDENT_FAILED', 'profiles', email, null, {
+        error: raw,
+        rollback: rollbackErr ? rollbackErr.message : 'login deleted'
+      }, '', {
+        status: 'failed',
+        error: raw,
+        targetLabel: email,
+        permissionResult: 'Allowed: admin.access.manage',
+        dbResult: rollbackErr ? `Profile insert failed; rollback failed: ${rollbackErr.message}` : 'Profile insert failed; login rolled back'
+      });
+      return errorResponse(c, 500, 'PROFILE_CREATION_FAILED', detail);
+    }
+
+    if (body.counsellorId) {
+      await supabase
+        .from('profiles')
+        .update({ is_counsellor: true, updated_at: new Date().toISOString() })
+        .eq('id', body.counsellorId)
+        .eq('role', 'faculty');
+    }
+
+    await logAudit(
+      c,
+      adminUser.id,
+      'CREATE_STUDENT',
+      'profiles',
+      userData.user.id,
+      null,
+      { role: 'student', name: body.name, dept: body.dept, studentId, year: body.year, email },
+      c.req.header('CF-Connecting-IP') || '',
+      {
+        targetLabel: body.name,
+        permissionResult: 'Allowed: admin.access.manage',
+        dbResult: 'Login and profile created',
+        timeline: [
+          { step: 'Checked duplicate email and student ID', ok: true },
+          { step: 'Created login', ok: true },
+          { step: 'Created student profile', ok: true }
+        ]
+      }
+    );
+
+    return c.json(
+      {
+        success: true,
+        email,
+        message: `Student account created for ${email}`,
+        temporaryPassword: finalPassword
       },
       201
     );
@@ -215,6 +469,7 @@ admin.patch(
       body.dept,
       body.phone,
       body.year,
+      body.programType,
       body.studentId,
       body.empId,
       body.displayName,
@@ -239,6 +494,13 @@ admin.patch(
     const { data: existing, error: fetchErr } = await supabase.from('profiles').select('*').eq('id', userId).single();
     if (fetchErr || !existing) {
       return errorResponse(c, 404, 'USER_NOT_FOUND', 'User not found.');
+    }
+
+    // A second administrator cannot edit the primary administrator account or
+    // change any role, so they cannot escalate access or change the top account.
+    const editBlock = secondaryAdminEditBlock(adminUser.role, existing.role, body.role !== undefined);
+    if (editBlock) {
+      return errorResponse(c, 403, 'PROTECTED_ACCOUNT', editBlock);
     }
 
     // Administrators cannot raise or lower their own role or status.
@@ -277,6 +539,7 @@ admin.patch(
     if (body.dept !== undefined) updates.dept = body.dept;
     if (body.phone !== undefined) updates.phone = body.phone;
     if (body.year !== undefined) updates.year = body.year;
+    if (body.programType !== undefined) updates.program_type = body.programType;
     if (body.studentId !== undefined) updates.student_id = body.studentId;
     if (body.empId !== undefined) updates.emp_id = body.empId;
     if (body.displayName !== undefined) updates.display_name = body.displayName || null;
@@ -321,14 +584,19 @@ admin.patch(
     }
 
     await logAudit(
-      c.env,
+      c,
       adminUser.id,
       'UPDATE_PROFILE',
       'profiles',
       userId,
       existing,
       updated,
-      c.req.header('CF-Connecting-IP') || ''
+      c.req.header('CF-Connecting-IP') || '',
+      {
+        targetLabel: existing.name || existing.email || userId,
+        permissionResult: adminUser.role === 'admin' ? 'Allowed: administrator' : 'Allowed: second administrator permission',
+        dbResult: 'Profile updated'
+      }
     );
 
     const { mfa_secret, mfa_recovery_codes, temp_password_digest, temp_password_cipher, ...safeUser } =
@@ -342,42 +610,125 @@ admin.patch(
   }
 );
 
+// Shared query shape for the audit log page and "My logs".
+const AuditLogQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  q: z.string().max(120).optional(),
+  action: z.string().max(80).optional(),
+  module: z.string().max(80).optional(),
+  status: z.enum(['success', 'failed', 'needs_attention']).optional(),
+  severity: z.enum(['info', 'warning', 'error']).optional(),
+  actor: z.string().max(120).optional(),
+  actorId: z.string().uuid().optional(),
+  role: z.enum(['student', 'faculty', 'admin', 'system']).optional(),
+  from: z.string().max(40).optional(),
+  to: z.string().max(40).optional(),
+  sort: z.enum(['newest', 'oldest']).default('newest'),
+  attention: z.enum(['true', 'false']).optional()
+});
+
 // Admin Audit Logs viewer. Also open to a second administrator with admin.logs.view.
 admin.get(
   '/audit-logs',
   requireAuth,
-  zValidator('query', PaginationQuerySchema),
+  zValidator('query', AuditLogQuerySchema),
   async (c) => {
     if (!(await canOne(c, ['admin.logs.view']))) {
       return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view logs.');
     }
-    const { limit, cursor } = c.req.valid('query');
-    const supabase = getSupabase(c.env);
-
-    let query = supabase
-      .from('audit_logs')
-      .select('*, profiles:actor_id(id, name)')
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
-    if (cursor) {
-      query = query.lt('created_at', cursor);
-    }
-
-    const { data, error } = await query;
-    if (error) {
+    try {
+      const result = await queryAuditLogs(c.env, c.req.valid('query'));
+      return c.json(result);
+    } catch (error) {
+      console.error('[audit-logs] query failed', error);
       return errorResponse(c, 500, 'DB_ERROR', 'Could not fetch audit logs.');
     }
-
-    const nextCursor = data && data.length === limit ? data[data.length - 1].created_at : null;
-
-    return c.json({
-      data: (data || []).map((l) => ({ ...l, actor_name: l.profiles?.name })),
-      nextCursor,
-      hasMore: !!nextCursor
-    });
   }
 );
+
+// Filter choices for the log page.
+admin.get('/audit-logs/meta', requireAuth, async (c) => {
+  if (!(await canOne(c, ['admin.logs.view']))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view logs.');
+  }
+  const supabase = getSupabase(c.env);
+  const [{ data: logs }, { data: people }] = await Promise.all([
+    supabase.from('audit_logs').select('action, entity, actor_id').order('created_at', { ascending: false }).limit(1000),
+    supabase.from('profiles').select('id, name, role').neq('id', SYSTEM_ADMIN_ID).in('role', ['faculty', 'admin']).order('name').limit(200)
+  ]);
+  const actions = new Set<string>();
+  const modules = new Set<string>();
+  const actorIds = new Set<string>();
+  for (const row of logs ?? []) {
+    if (row.action) actions.add(row.action as string);
+    if (row.entity) modules.add(row.entity as string);
+    if (row.actor_id) actorIds.add(row.actor_id as string);
+  }
+  const actors = new Map<string, { id: string; name: string; role: string }>();
+  for (const p of people ?? []) actors.set(p.id as string, { id: p.id as string, name: p.name as string, role: p.role as string });
+  const unknown = [...actorIds].filter((id) => !actors.has(id));
+  if (unknown.length > 0) {
+    const { data: extra } = await supabase.from('profiles').select('id, name, role').in('id', unknown);
+    for (const p of extra ?? []) actors.set(p.id as string, { id: p.id as string, name: p.name as string, role: p.role as string });
+  }
+  return c.json({
+    actions: [...actions].sort(),
+    modules: [...modules].sort(),
+    actors: [...actors.values()].sort((a, b) => a.name.localeCompare(b.name))
+  });
+});
+
+// Complete detail for one log entry, plus other entries from the same request.
+admin.get('/audit-logs/:id', requireAuth, async (c) => {
+  if (!(await canOne(c, ['admin.logs.view']))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view logs.');
+  }
+  const supabase = getSupabase(c.env);
+  const id = c.req.param('id');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return errorResponse(c, 400, 'INVALID_ID', 'Invalid log id.');
+  }
+  const { data: log, error } = await supabase
+    .from('audit_logs')
+    .select('*, profiles:actor_id(id, name, role, email)')
+    .eq('id', id)
+    .single();
+  if (error || !log) {
+    return errorResponse(c, 404, 'NOT_FOUND', 'Log entry not found.');
+  }
+
+  const join = (log as { profiles?: { id?: string; name?: string; role?: string; email?: string } | null }).profiles;
+  const { profiles: _profiles, ...rest } = log as Record<string, unknown>;
+  let actorPermissions: PermissionKey[] = [];
+  const actorRole = (join?.role || (rest.actor_role as string) || null) as string | null;
+  if (actorRole === 'admin') actorPermissions = [...PERMISSION_KEYS];
+  else if (actorRole === 'faculty' && join?.id) actorPermissions = await getGrantedPermissions(c.env, join.id);
+
+  let related: Array<Record<string, unknown>> = [];
+  if (rest.request_id) {
+    const { data: siblings } = await supabase
+      .from('audit_logs')
+      .select('id, action, entity, entity_id, status, severity, error_message, created_at')
+      .eq('request_id', rest.request_id as string)
+      .order('created_at', { ascending: true })
+      .limit(50);
+    related = siblings ?? [];
+  }
+
+  const status = (rest.status as string | null) || undefined;
+  return c.json({
+    data: {
+      ...rest,
+      status,
+      actor_name: (rest.actor_name as string | null) || join?.name || null,
+      actor_role: actorRole,
+      actor_email: join?.email || null,
+      actor_permissions: actorPermissions
+    },
+    related
+  });
+});
 
 // Excel-ready report rows. The browser builds the .xlsx file.
 admin.get('/report/:kind', requireAuth, async (c) => {
@@ -387,20 +738,22 @@ admin.get('/report/:kind', requireAuth, async (c) => {
   const kind = c.req.param('kind');
   const rows = kind === 'students' ? await studentRows(c.env) : kind === 'approvals' ? await approvalRows(c.env) : null;
   if (!rows) return errorResponse(c, 400, 'INVALID_REPORT', 'Unknown report. Use students or approvals.');
-  c.executionCtx.waitUntil(logAudit(c.env, c.get('authUser').id, 'REPORT_DOWNLOAD', 'reports', kind, null, { rows: rows.length }));
+  c.executionCtx.waitUntil(logAudit(c, c.get('authUser').id, 'REPORT_DOWNLOAD', 'reports', kind, null, { rows: rows.length }));
   return c.json({ rows });
 });
 
 // Admin CSV Export (streaming)
-admin.get(
-  '/export/:entity',
+admin.get('/export/:entity',
   requireAuth,
   async (c) => {
-    if (!(await canOne(c, ['admin.access.manage']))) {
+    const entity = c.req.param('entity');
+    const canExport =
+      (await canOne(c, ['admin.access.manage'])) ||
+      (entity === 'events' && (await canOne(c, ['events.export'])));
+    if (!canExport) {
       return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to export data.');
     }
     const adminUser = c.get('authUser');
-    const entity = c.req.param('entity');
     const supabase = getSupabase(c.env);
 
     if (['event_requests', 'events', 'event_audit_logs', 'audit_logs', 'profiles'].includes(entity)) {
@@ -435,12 +788,112 @@ admin.get(
       c.res.headers.set('Content-Type', 'text/csv');
       c.res.headers.set('Content-Disposition', `attachment; filename="${filename}"`);
 
-      await logAudit(c.env, adminUser.id, 'CSV_EXPORT', entity, `${data.length}`, null, { row_count: data.length });
+      await logAudit(c, adminUser.id, 'CSV_EXPORT', entity, `${data.length}`, null, { row_count: data.length });
 
       return c.text(csv);
     }
 
     return errorResponse(c, 400, 'INVALID_ENTITY', 'Unsupported export entity. Supported: event_requests, events, event_audit_logs, audit_logs, profiles.');
+  }
+);
+
+// Bulk update students (admin, requires admin.access.manage). Students only.
+admin.post(
+  '/users/bulk-update',
+  requireAuth,
+  zValidator('json', BulkUpdateStudentsSchema),
+  async (c) => {
+    if (!(await canOne(c, ['admin.access.manage']))) {
+      return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to change account access.');
+    }
+    const adminUser = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+
+    // Only students may be changed in bulk.
+    const { data: targets, error: fetchErr } = await supabase
+      .from('profiles')
+      .select('id, role, name, email, status')
+      .in('id', body.ids);
+    if (fetchErr) {
+      return errorResponse(c, 500, 'DB_ERROR', 'Could not load the selected accounts.');
+    }
+    const byId = new Map((targets || []).map((t: any) => [t.id, t]));
+    const students = body.ids.filter((id) => {
+      const t = byId.get(id);
+      return t && t.role === 'student' && id !== SYSTEM_ADMIN_ID && id !== adminUser.id;
+    });
+    if (students.length === 0) {
+      return errorResponse(c, 400, 'NO_VALID_TARGETS', 'No eligible student accounts were selected.');
+    }
+
+    const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.year !== undefined && body.year !== null) updates.year = body.year;
+    if (body.year === null) updates.year = null;
+    // programType: undefined means not provided; null means clear (trigger defaults later on year change only)
+    if (body.programType !== undefined) updates.program_type = body.programType;
+    if (body.dept !== undefined && body.dept !== null) updates.dept = body.dept;
+    if (body.dept === null) updates.dept = null;
+    if (body.teamName !== undefined) updates.team_name = body.teamName;
+    if (body.counsellorId !== undefined) updates.counsellor_id = body.counsellorId;
+    if (body.status !== undefined) updates.status = body.status;
+
+    // Only apply when at least one real field besides updated_at.
+    const hasField = Object.keys(updates).length > 1;
+    if (!hasField) {
+      return errorResponse(c, 400, 'NO_CHANGES', 'Choose at least one field to change.');
+    }
+
+    if (body.counsellorId) {
+      await supabase
+        .from('profiles')
+        .update({ is_counsellor: true, updated_at: new Date().toISOString() })
+        .eq('id', body.counsellorId)
+        .eq('role', 'faculty');
+    }
+
+    const { error: updateErr } = await supabase
+      .from('profiles')
+      .update(updates)
+      .in('id', students);
+    if (updateErr) {
+      return errorResponse(c, 500, 'DB_ERROR', 'Could not update the selected students.');
+    }
+
+    await logAudit(c, adminUser.id, 'BULK_UPDATE_STUDENTS', 'profiles', students.join(','), null, { ids: students, changes: updates });
+    return c.json({ success: true, updated: students.length });
+  }
+);
+
+// Bulk remove students (admin only). Uses removePerson per student.
+admin.post(
+  '/users/bulk-delete',
+  requireAuth,
+  requireRole('admin'),
+  zValidator('json', BulkDeleteStudentsSchema),
+  async (c) => {
+    const adminUser = c.get('authUser');
+    const body = c.req.valid('json');
+    const supabase = getSupabase(c.env);
+
+    const { data: targets } = await supabase
+      .from('profiles')
+      .select('id, role, name, email')
+      .in('id', body.ids);
+    const students = (targets || []).filter((t: any) => t.role === 'student' && t.id !== SYSTEM_ADMIN_ID && t.id !== adminUser.id);
+
+    let removed = 0;
+    const failures: string[] = [];
+    for (const t of students) {
+      const res = await removePerson(c.env, t.id);
+      if (res.ok) {
+        removed += 1;
+        await logAudit(c, adminUser.id, 'REMOVE_USER', 'profiles', t.id, { role: t.role, name: t.name, email: t.email }, res.summary, c.req.header('CF-Connecting-IP') || '');
+      } else {
+        failures.push(t.id);
+      }
+    }
+    return c.json({ success: true, removed, failed: failures.length, failures });
   }
 );
 
@@ -471,7 +924,7 @@ admin.delete('/users/:id', requireAuth, requireRole('admin'), async (c) => {
     return errorResponse(c, 500, 'REMOVE_FAILED', 'Could not remove this account.');
   }
 
-  await logAudit(c.env, adminUser.id, 'REMOVE_USER', 'profiles', userId, { role: target.role, name: target.name, email: target.email }, removed.summary, c.req.header('CF-Connecting-IP') || '');
+  await logAudit(c, adminUser.id, 'REMOVE_USER', 'profiles', userId, { role: target.role, name: target.name, email: target.email }, removed.summary, c.req.header('CF-Connecting-IP') || '');
   return c.json({ success: true, removed: removed.summary });
 });
 
@@ -508,7 +961,7 @@ admin.get('/users/:id/temp-password', requireAuth, async (c) => {
     return errorResponse(c, 500, 'DECRYPT_FAILED', 'Could not read the temporary password.');
   }
 
-  await logAudit(c.env, adminUser.id, 'VIEW_TEMP_PASSWORD', 'profiles', userId, null, null);
+  await logAudit(c, adminUser.id, 'VIEW_TEMP_PASSWORD', 'profiles', userId, null, null);
 
   return c.json({
     email: profile.email,
@@ -563,7 +1016,7 @@ admin.post(
       return errorResponse(c, 500, 'DB_ERROR', 'Could not add the approval step.');
     }
 
-    await logAudit(c.env, adminUser.id, 'CREATE_APPROVAL_STEP', 'approval_steps', data.id, null, data);
+    await logAudit(c, adminUser.id, 'CREATE_APPROVAL_STEP', 'approval_steps', data.id, null, data);
     return c.json({ success: true, step: data }, 201);
   }
 );
@@ -604,7 +1057,7 @@ admin.patch(
       return errorResponse(c, 500, 'DB_ERROR', 'Could not update the approval step.');
     }
 
-    await logAudit(c.env, adminUser.id, 'UPDATE_APPROVAL_STEP', 'approval_steps', id, existing, data);
+    await logAudit(c, adminUser.id, 'UPDATE_APPROVAL_STEP', 'approval_steps', id, existing, data);
     return c.json({ success: true, step: data });
   }
 );
@@ -620,7 +1073,7 @@ admin.delete('/approval-steps/:id', requireAuth, requireRole('admin'), async (c)
   }
 
   await supabase.from('approval_steps').delete().eq('id', id);
-  await logAudit(c.env, adminUser.id, 'DELETE_APPROVAL_STEP', 'approval_steps', id, existing, null);
+  await logAudit(c, adminUser.id, 'DELETE_APPROVAL_STEP', 'approval_steps', id, existing, null);
   return c.json({ success: true });
 });
 
@@ -667,7 +1120,7 @@ admin.post('/users/:id/mfa-reset', requireAuth, async (c) => {
     })
     .eq('id', userId);
 
-  await logAudit(c.env, adminUser.id, 'FACULTY_MFA_RESET', 'profiles', userId, {
+  await logAudit(c, adminUser.id, 'FACULTY_MFA_RESET', 'profiles', userId, {
     mfa_enabled: existing.mfa_enabled
   }, {
     mfa_enabled: false,

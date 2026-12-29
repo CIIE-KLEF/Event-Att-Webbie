@@ -2,11 +2,11 @@ name = "ciie-portal-api"
 main = "src/index.ts"
 compatibility_date = "2024-05-24"
 compatibility_flags = ["nodejs_compat"]
-account_id = "ade99daa2e4b1300f16396c89d4aeb98"
+account_id = "e007737c15b044f0552fe782099d53af"
 
 # Rate limiting (KV namespace for rate limit counters)
 kv_namespaces = [
-  { binding = "RATE_LIMITS", id = "51ac1893ac06490b9da039be7b9a34ab" }
+  { binding = "RATE_LIMITS", id = "c367fb6ed73a4e8aa47f4397c49dde7c" }
 ]
 
 # Strictly counted request limits (one Durable Object per route and IP).
@@ -30,8 +30,8 @@ FEATURE_MALWARE_SCANNER = "false"
 # Comma-separated list, e.g. "ciie.edu.in,gmail.com". Subdomains are allowed.
 ALLOWED_SELF_SIGNUP_DOMAIN = "kluniversity.in,ciie.edu.in,gmail.com"
 FEATURE_STUDENT_SELF_SIGNUP = "true"
-CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174,https://ciie-portal.pages.dev,https://ciie-portal-2qg.pages.dev"
-APP_URL = "https://ciie-portal.pages.dev"
+CORS_ALLOWED_ORIGINS = "https://hti.ccwu.cc,https://ciie-portal.pages.dev,https://ciie-portal-2qg.pages.dev,http://localhost:5173,http://localhost:5174"
+APP_URL = "https://hti.ccwu.cc"
 
 # Secrets are set with `wrangler secret put <NAME>` (or worker/.dev.vars locally):
 # SUPABASE_URL

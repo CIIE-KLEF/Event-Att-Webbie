@@ -138,7 +138,7 @@ faculty.delete('/students/:id', requireAuth, requireRole('faculty', 'admin'), as
     console.error('REMOVE_STUDENT failed:', removed.message);
     return errorResponse(c, 500, 'REMOVE_FAILED', 'Could not remove this student.');
   }
-  await logAudit(c.env, user.id, 'REMOVE_STUDENT', 'profiles', id, { name: student.name, email: student.email }, removed.summary, c.req.header('CF-Connecting-IP') || '');
+  await logAudit(c, user.id, 'REMOVE_STUDENT', 'profiles', id, { name: student.name, email: student.email }, removed.summary, c.req.header('CF-Connecting-IP') || '');
   return c.json({ success: true, removed: removed.summary });
 });
 
@@ -152,7 +152,7 @@ faculty.get('/report/:kind', requireAuth, requireRole('faculty', 'admin'), async
       ? await approvalRows(c.env, user.id)
       : null;
   if (!rows) return errorResponse(c, 400, 'INVALID_REPORT', 'Unknown report. Use students or approvals.');
-  c.executionCtx.waitUntil(logAudit(c.env, user.id, 'REPORT_DOWNLOAD', 'reports', kind, null, { rows: rows.length }));
+  c.executionCtx.waitUntil(logAudit(c, user.id, 'REPORT_DOWNLOAD', 'reports', kind, null, { rows: rows.length }));
   return c.json({ rows });
 });
 

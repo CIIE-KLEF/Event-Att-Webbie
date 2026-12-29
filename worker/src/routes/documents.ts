@@ -13,6 +13,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import { MAX_UPLOAD_FILE_SIZE, ALLOWED_EVENT_PROOF_MIMES, type Env } from '../config';
 import { getResolvedSteps } from '../services/approvals';
+import { isActiveMentee, notifyMentor } from '../services/participation';
 
 const documents = new Hono<{ Bindings: Env }>();
 
@@ -47,7 +48,7 @@ documents.post(
 
     const { data: reqData, error: reqErr } = await supabase
       .from('event_requests')
-      .select('id, status, student_id')
+      .select('id, status, student_id, event_name')
       .eq('id', requestIdStr)
       .eq('student_id', user.id)
       .single();
@@ -113,7 +114,7 @@ documents.post(
     }
 
     await logAudit(
-      c.env,
+      c,
       user.id,
       'UPLOAD_DOCUMENT',
       'documents',
@@ -121,6 +122,18 @@ documents.post(
       null,
       { category: 'event_proof', r2_key: r2Key, size_bytes: uploadResult.size, mime: file.type },
       c.req.header('CF-Connecting-IP') || ''
+    );
+
+    // Tell the student's active mentor about the post-event proof.
+    const { data: studentProfile } = await supabase.from('profiles').select('name').eq('id', user.id).maybeSingle();
+    c.executionCtx.waitUntil(
+      notifyMentor(c.env, user.id, 'proof_submitted', {
+        requestId: requestIdStr,
+        documentId: docRecord.id as string,
+        studentName: (studentProfile?.name as string) || 'A student',
+        eventName: reqData.event_name || 'an event',
+        eventId: requestIdStr
+      }).catch((err) => console.error('[mentor-notify] proof failed', err))
     );
 
     return c.json({ success: true, document: docRecord }, 201);
@@ -160,6 +173,12 @@ documents.get('/download/:id', requireAuth, async (c) => {
       const { data: owner } = await supabase.from('profiles').select('counsellor_id').eq('id', docRecord.owner_id).single();
       authorized = owner?.counsellor_id === user.id;
     }
+
+    // An active mentor may read only event proof of their current mentees.
+    // Reassignment removes the active mapping, so access stops at once.
+    if (!authorized && docRecord.category === 'event_proof' && docRecord.request_type === 'event') {
+      authorized = await isActiveMentee(c.env, user.id, docRecord.owner_id as string);
+    }
   }
 
   if (!authorized) {
@@ -178,7 +197,7 @@ documents.get('/download/:id', requireAuth, async (c) => {
   c.res.headers.set('Content-Disposition', `attachment; filename="${safeFilename}"`);
 
   await logAudit(
-    c.env,
+    c,
     user.id,
     'DOWNLOAD_DOCUMENT',
     'documents',
@@ -213,7 +232,7 @@ documents.delete('/:id', requireAuth, requireRole('student'), async (c) => {
   await supabase.from('documents').update({ deleted_at: new Date().toISOString() }).eq('id', docId);
 
   await logAudit(
-    c.env,
+    c,
     user.id,
     'SOFT_DELETE_DOCUMENT',
     'documents',

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { SkeletonList } from '../../components/common/Skeleton';
 import { useAuth } from '../../hooks/useAuth';
 import type { EventDocument, PortalEvent } from '@shared/types';
+import { eventCapabilities } from '@shared/rbac';
 import {
   DEADLINE_LABELS,
   DEADLINE_TONE,
@@ -84,7 +85,7 @@ export function EventDetailPage() {
 
   const state = deadlineState(event);
   const attachments = (data?.documents || []).filter((d) => d.kind === 'attachment');
-  const canManage = profile?.role === 'admin' || (profile?.permissions || []).includes('events.view');
+  const canManage = profile ? eventCapabilities(profile.role, profile.permissions || [], profile.id).canViewEvent(event.created_by) : false;
 
   return (
     <div className="space-y-5">

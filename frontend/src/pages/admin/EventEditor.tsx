@@ -22,6 +22,7 @@ import {
   type EventStatus,
   type PortalEvent
 } from '@shared/types';
+import { eventCapabilities } from '@shared/rbac';
 import {
   EVENT_STATUS_TONE,
   deadlineText,
@@ -134,6 +135,10 @@ export function EventEditor() {
     [profile]
   );
   const can = (key: string) => perms.has(key);
+  const caps = useMemo(
+    () => eventCapabilities(profile?.role, profile?.permissions || [], profile?.id),
+    [profile]
+  );
 
   const detailQuery = useQuery({
     queryKey: ['event', 'detail', eventId],
@@ -148,8 +153,7 @@ export function EventEditor() {
     if (event) setForm(eventToForm(event));
   }, [event?.id, event?.updated_at]);
 
-  const isOwner = !event || profile?.role === 'admin' || event.created_by === profile?.id;
-  const canSave = isNew ? can('events.create') : can('events.edit') && isOwner;
+  const canSave = isNew ? caps.canCreate : caps.canEdit(event?.created_by ?? null);
 
   const saveMutation = useMutation({
     mutationFn: (payload: FormState) =>
@@ -395,7 +399,7 @@ export function EventEditor() {
   const canArchive = can('events.archive');
   const canManageDocs = can('events.manage_documents');
   const canManageQr = can('events.manage_qr');
-  const canViewAudit = can('events.view');
+  const canViewAudit = caps.canViewEvent(event?.created_by ?? null);
 
   return (
     <div className="space-y-5">
@@ -422,7 +426,7 @@ export function EventEditor() {
 
       {!canSave && (
         <div className="border border-warning/40 bg-warning/5 p-4 text-[13px]">
-          You do not have permission to {isNew ? 'create events' : isOwner ? 'edit events' : 'edit this event (you can edit only events you created)'}.
+          You do not have permission to {isNew ? 'create events' : caps.canEdit(event?.created_by ?? null) ? 'edit events' : 'edit this event (you can edit only events you created)'}.
           You can read the details, but saving is disabled.
         </div>
       )}

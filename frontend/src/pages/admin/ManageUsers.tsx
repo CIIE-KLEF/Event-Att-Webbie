@@ -38,6 +38,7 @@ const emptyEdit = {
   dept: '',
   phone: '',
   year: '',
+  programType: '',
   studentId: '',
   empId: '',
   displayName: '',
@@ -63,6 +64,16 @@ export function ManageUsers() {
     rawYear === 'Y23' || rawYear === 'Y24' || rawYear === 'Y25' || rawYear === 'other' ? rawYear : 'all';
   const [editing, setEditing] = useState<UserItem | null>(null);
   const [form, setForm] = useState(emptyEdit);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkForm, setBulkForm] = useState({
+    year: '',
+    programType: '',
+    dept: '',
+    teamName: '',
+    counsellorId: '',
+    status: ''
+  });
 
   // Keep the filter in the URL, so switching tabs or going back keeps the same view.
   function updateParams(patch: { q?: string; year?: string }) {
@@ -161,6 +172,48 @@ export function ManageUsers() {
     }
   });
 
+  const createStudentMutation = useMutation({
+    mutationFn: async (input: {
+      email: string;
+      name: string;
+      dept: string;
+      studentId: string;
+      year: string;
+      programType?: string;
+      phone?: string;
+      teamName?: string;
+      counsellorId?: string;
+    }): Promise<{ email: string; temporaryPassword?: string }> => {
+      return request<{ email: string; temporaryPassword?: string }>('/api/admin/students', {
+        method: 'POST',
+        body: JSON.stringify(input)
+      });
+    },
+    onSuccess: (res) => {
+      toast.success('Student account created.');
+      if (res.temporaryPassword) {
+        setCredentials({
+          email: res.email,
+          password: res.temporaryPassword,
+          note: 'Give this password to the student. They can change it in My profile.'
+        });
+      }
+      setStudentEmail('');
+      setStudentName('');
+      setStudentId('');
+      setStudentDept('');
+      setStudentPhone('');
+      setStudentTeam('');
+      setStudentCounsellor('');
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof ApiRequestError ? err.message : 'Could not create student account.';
+      toast.error(msg);
+    }
+  });
+
   const updateMutation = useMutation({
     mutationFn: async (input: Record<string, unknown>) => {
       const { userId, ...rest } = input as { userId: string };
@@ -189,6 +242,15 @@ export function ManageUsers() {
   const [newCallSign, setNewCallSign] = useState('');
   const [newDesignation, setNewDesignation] = useState('assistant_professor');
   const [newIsCounsellor, setNewIsCounsellor] = useState(false);
+  const [studentEmail, setStudentEmail] = useState('');
+  const [studentName, setStudentName] = useState('');
+  const [studentId, setStudentId] = useState('');
+  const [studentDept, setStudentDept] = useState('');
+  const [studentYear, setStudentYear] = useState('Y23');
+  const [studentProgram, setStudentProgram] = useState('');
+  const [studentPhone, setStudentPhone] = useState('');
+  const [studentTeam, setStudentTeam] = useState('');
+  const [studentCounsellor, setStudentCounsellor] = useState('');
   const [credentials, setCredentials] = useState<{
     email: string;
     password: string;
@@ -249,6 +311,33 @@ export function ManageUsers() {
     }
   });
 
+  const bulkUpdateMutation = useMutation({
+    mutationFn: async (payload: Record<string, unknown>) =>
+      request('/api/admin/users/bulk-update', { method: 'POST', body: JSON.stringify(payload) }),
+    onSuccess: (res: any) => {
+      toast.success(`Updated ${res?.updated ?? 0} student(s).`);
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
+      setBulkEditOpen(false);
+      clearSelection();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Could not update the selected students.');
+    }
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (ids: string[]) =>
+      request('/api/admin/users/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
+    onSuccess: (res: any) => {
+      toast.success(`Removed ${res?.removed ?? 0} student(s).`);
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
+      clearSelection();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Could not remove the selected students.');
+    }
+  });
+
   function submitNew() {
     if (!newEmail || !newName || !newDept) {
       toast.error('Please fill in email, name and department.');
@@ -266,6 +355,24 @@ export function ManageUsers() {
     });
   }
 
+  function submitNewStudent() {
+    if (!studentEmail || !studentName || !studentDept || !studentId) {
+      toast.error('Please fill in email, name, student ID and department.');
+      return;
+    }
+    createStudentMutation.mutate({
+      email: studentEmail,
+      name: studentName,
+      dept: studentDept,
+      studentId,
+      year: studentYear,
+      phone: studentPhone || undefined,
+      teamName: studentTeam || undefined,
+      counsellorId: studentCounsellor || undefined,
+      programType: studentProgram || undefined
+    });
+  }
+
   function openEdit(user: UserItem) {
     setEditing(user);
     setForm({
@@ -277,6 +384,7 @@ export function ManageUsers() {
       dept: user.dept || '',
       phone: user.phone || '',
       year: user.year || '',
+      programType: (user as any).program_type || '',
       studentId: user.student_id || '',
       empId: user.emp_id || '',
       displayName: user.display_name || '',
@@ -299,6 +407,7 @@ export function ManageUsers() {
         dept: form.dept,
         phone: form.phone || null,
         year: form.year || null,
+        programType: form.programType || null,
         studentId: form.studentId || null,
         empId: form.empId || null,
         displayName: form.displayName || null,
@@ -314,6 +423,21 @@ export function ManageUsers() {
 
   const counsellors = counsellorData?.data || [];
   const canSaveEdit = canEditAccess || (canResetAccounts && !!form.password);
+
+  function toggleSelect(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function selectAllVisible() {
+    setSelected(new Set(visibleStudents.map((s) => s.id)));
+  }
+  function clearSelection() {
+    setSelected(new Set());
+  }
 
   if (!canOpenPeople) {
     return (
@@ -333,6 +457,15 @@ export function ManageUsers() {
 
   const renderUser = (user: UserItem) => (
     <li key={user.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+      {canEditAccess && (
+        <input
+          type="checkbox"
+          checked={selected.has(user.id)}
+          onChange={() => toggleSelect(user.id)}
+          aria-label={`Select ${user.name}`}
+          className="h-4 w-4"
+        />
+      )}
       <div className="min-w-0">
         <p className="text-sm font-medium">{user.name}</p>
         <p className="text-xs text-muted-foreground">
@@ -481,6 +614,91 @@ export function ManageUsers() {
         </details>
       )}
 
+      {canEditAccess && (
+        <details className="rounded-lg border border-line bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Add a student</summary>
+          <Card className="mt-4">
+            <CardHeader>
+              <CardTitle>Create student account</CardTitle>
+              <CardDescription>
+                A unique temporary password is generated. Give it to the student so they can sign in.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="student-email" className="label">Email</label>
+                  <Input id="student-email" type="email" value={studentEmail} onChange={(e) => setStudentEmail(e.target.value)} placeholder="student@kluniversity.in" />
+                </div>
+                <div>
+                  <label htmlFor="student-name" className="label">Student name</label>
+                  <Input id="student-name" value={studentName} onChange={(e) => setStudentName(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="student-id" className="label">Student ID</label>
+                  <Input id="student-id" value={studentId} onChange={(e) => setStudentId(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="student-dept" className="label">Department / branch</label>
+                  <Input id="student-dept" value={studentDept} onChange={(e) => setStudentDept(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="student-year" className="label">Year</label>
+                  <select
+                    id="student-year"
+                    value={studentYear}
+                    onChange={(e) => setStudentYear(e.target.value)}
+                    className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
+                  >
+                    <option value="Y23">Y23</option>
+                    <option value="Y24">Y24</option>
+                    <option value="Y25">Y25</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="student-program" className="label">Program</label>
+                  <select
+                    id="student-program"
+                    value={studentProgram}
+                    onChange={(e) => setStudentProgram(e.target.value)}
+                    className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
+                  >
+                    <option value="">Auto from year</option>
+                    <option value="Regular">Regular</option>
+                    <option value="PBL">PBL</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="student-phone" className="label">Phone number</label>
+                  <Input id="student-phone" type="tel" inputMode="numeric" maxLength={10} value={studentPhone} onChange={(e) => setStudentPhone(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="student-team" className="label">Team name</label>
+                  <Input id="student-team" value={studentTeam} onChange={(e) => setStudentTeam(e.target.value)} placeholder="Optional" />
+                </div>
+                <div>
+                  <label htmlFor="student-counsellor" className="label">Assigned counsellor</label>
+                  <select
+                    id="student-counsellor"
+                    value={studentCounsellor}
+                    onChange={(e) => setStudentCounsellor(e.target.value)}
+                    className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
+                  >
+                    <option value="">Not assigned</option>
+                    {counsellors.map((person) => (
+                      <option key={person.id} value={person.id}>{person.display_name || person.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <Button onClick={submitNewStudent} disabled={createStudentMutation.isPending}>
+                {createStudentMutation.isPending ? 'Creating…' : 'Create student account'}
+              </Button>
+            </CardContent>
+          </Card>
+        </details>
+      )}
+
       {credentials && (
         <Card className="border-primary-500/40 bg-primary-50/40">
           <CardHeader>
@@ -555,6 +773,41 @@ export function ManageUsers() {
               ))}
             </div>
           </div>
+          {selected.size > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 border border-line bg-muted/40 p-2">
+              <span className="text-[13px] font-medium">{selected.size} selected</span>
+              {canEditAccess && (
+                <Button size="sm" variant="outline" onClick={() => setBulkEditOpen(true)}>
+                  Modify selected
+                </Button>
+              )}
+              {isAdmin && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-danger"
+                  disabled={bulkDeleteMutation.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Remove ${selected.size} selected student(s)? This cannot be undone.`)) {
+                      bulkDeleteMutation.mutate([...selected]);
+                    }
+                  }}
+                >
+                  Remove selected
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={clearSelection}>
+                Clear
+              </Button>
+            </div>
+          )}
+          {canEditAccess && visibleStudents.length > 0 && (
+            <div className="mb-3">
+              <Button size="sm" variant="ghost" onClick={selectAllVisible}>
+                Select all visible
+              </Button>
+            </div>
+          )}
           {isLoading ? (
             <SkeletonList count={3} />
           ) : isError ? (
@@ -586,6 +839,81 @@ export function ManageUsers() {
           )}
         </CardContent>
       </Card>
+
+      {bulkEditOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={() => setBulkEditOpen(false)}>
+          <Card className="my-8 w-full max-w-xl bg-background" onClick={(e) => e.stopPropagation()}>
+            <CardHeader>
+              <CardTitle>Modify selected students</CardTitle>
+              <CardDescription>Only fields you fill in will change. Leave a field empty to keep its value.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="label">Year</label>
+                <select value={bulkForm.year} onChange={(e) => setBulkForm({ ...bulkForm, year: e.target.value })} className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm">
+                  <option value="">Keep</option>
+                  <option value="Y23">Y23</option>
+                  <option value="Y24">Y24</option>
+                  <option value="Y25">Y25</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">Program</label>
+                <select value={bulkForm.programType} onChange={(e) => setBulkForm({ ...bulkForm, programType: e.target.value })} className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm">
+                  <option value="">Keep</option>
+                  <option value="Regular">Regular</option>
+                  <option value="PBL">PBL</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">Department</label>
+                <Input value={bulkForm.dept} onChange={(e) => setBulkForm({ ...bulkForm, dept: e.target.value })} placeholder="Keep" />
+              </div>
+              <div>
+                <label className="label">Team</label>
+                <Input value={bulkForm.teamName} onChange={(e) => setBulkForm({ ...bulkForm, teamName: e.target.value })} placeholder="Keep" />
+              </div>
+              <div>
+                <label className="label">Counsellor</label>
+                <select value={bulkForm.counsellorId} onChange={(e) => setBulkForm({ ...bulkForm, counsellorId: e.target.value })} className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm">
+                  <option value="">Keep</option>
+                  <option value="__clear__">Clear</option>
+                  {counsellors.map((c) => (
+                    <option key={c.id} value={c.id}>{c.display_name || c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">Status</label>
+                <select value={bulkForm.status} onChange={(e) => setBulkForm({ ...bulkForm, status: e.target.value })} className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm">
+                  <option value="">Keep</option>
+                  <option value="active">Active</option>
+                  <option value="deactivated">Deactivated</option>
+                </select>
+              </div>
+              <div className="mt-2 flex justify-end gap-2 border-t border-line pt-3 sm:col-span-2">
+                <Button variant="ghost" onClick={() => setBulkEditOpen(false)}>Cancel</Button>
+                <Button
+                  disabled={bulkUpdateMutation.isPending}
+                  onClick={() => {
+                    const payload: Record<string, unknown> = { ids: [...selected] };
+                    if (bulkForm.year) payload.year = bulkForm.year;
+                    if (bulkForm.programType) payload.programType = bulkForm.programType;
+                    if (bulkForm.dept) payload.dept = bulkForm.dept;
+                    if (bulkForm.teamName) payload.teamName = bulkForm.teamName;
+                    if (bulkForm.counsellorId && bulkForm.counsellorId !== '__clear__') payload.counsellorId = bulkForm.counsellorId;
+                    if (bulkForm.counsellorId === '__clear__') payload.counsellorId = null;
+                    if (bulkForm.status) payload.status = bulkForm.status;
+                    bulkUpdateMutation.mutate(payload);
+                  }}
+                >
+                  {bulkUpdateMutation.isPending ? 'Saving…' : 'Apply changes'}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {editing && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={() => setEditing(null)}>
@@ -646,6 +974,19 @@ export function ManageUsers() {
                   <div>
                     <label htmlFor="edit-year" className="label">Year</label>
                     <Input id="edit-year" placeholder="Y23 / Y24 / Y25" maxLength={3} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-program" className="label">Program</label>
+                    <select
+                      id="edit-program"
+                      value={form.programType}
+                      onChange={(e) => setForm({ ...form, programType: e.target.value })}
+                      className="h-10 w-full rounded-md border border-line bg-card px-3 text-sm"
+                    >
+                      <option value="">Auto from year</option>
+                      <option value="Regular">Regular</option>
+                      <option value="PBL">PBL</option>
+                    </select>
                   </div>
                   <div>
                     <label htmlFor="edit-student-id" className="label">Student ID</label>

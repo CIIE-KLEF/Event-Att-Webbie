@@ -18,6 +18,7 @@ type FieldKey =
   | 'studentId'
   | 'empId'
   | 'year'
+  | 'programType'
   | 'phone'
   | 'dept'
   | 'teamName'
@@ -32,6 +33,7 @@ const FIELDS: Array<{ key: FieldKey; label: string; required?: boolean; hint?: s
   { key: 'studentId', label: 'Student ID / USN' },
   { key: 'empId', label: 'Employee ID' },
   { key: 'year', label: 'Year', hint: 'Y23, Y24 or Y25' },
+  { key: 'programType', label: 'Program', hint: 'Regular or PBL' },
   { key: 'phone', label: 'Phone number' },
   { key: 'dept', label: 'Branch / department' },
   { key: 'teamName', label: 'Team name' },
@@ -47,6 +49,7 @@ const GUESSES: Record<FieldKey, RegExp> = {
   studentId: /usn|roll|student\s*id|reg(istration)?\s*(no|number)/i,
   empId: /emp(loyee)?\s*id/i,
   year: /year|sem/i,
+  programType: /program/i,
   phone: /phone|mobile|contact/i,
   dept: /branch|dept|department/i,
   teamName: /team/i,
@@ -63,6 +66,7 @@ interface Draft {
   studentId: string;
   empId: string;
   year: string;
+  programType: string;
   phone: string;
   dept: string;
   teamName: string;
@@ -107,6 +111,7 @@ export function ImportStudents() {
     studentId: '',
     empId: '',
     year: '',
+    programType: '',
     phone: '',
     dept: '',
     teamName: '',
@@ -180,6 +185,7 @@ export function ImportStudents() {
           studentId: out.studentId || '',
           empId: out.empId || '',
           year: out.year || '',
+          programType: out.programType || '',
           phone: out.phone || '',
           dept: out.dept || '',
           teamName: out.teamName || '',
@@ -262,6 +268,7 @@ export function ImportStudents() {
         studentId: d.studentId || null,
         empId: d.empId || null,
         year: d.year || null,
+        programType: d.programType || null,
         phone: d.phone || null,
         dept: d.dept || null,
         teamName: d.teamName || null,

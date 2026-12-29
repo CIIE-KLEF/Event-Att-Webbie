@@ -6,7 +6,9 @@ import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { getResolvedSteps } from '../services/approvals';
+import { hasPermission } from '../services/permissions';
 import { errorResponse, mapSupabaseError } from '../utils/response';
+import { notifyMentor } from '../services/participation';
 import type { Env } from '../config';
 
 const requests = new Hono<{ Bindings: Env }>();
@@ -51,6 +53,9 @@ async function recordIdempotency(
 requests.get('/stats', requireAuth, async (c) => {
   const user = c.get('authUser');
   const profile = c.get('profile');
+  if (profile.role === 'faculty' && !(await hasPermission(c.env, profile, 'events.review'))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to review event requests.');
+  }
   const supabase = getSupabase(c.env);
 
   let eventQuery = supabase.from('event_requests').select('id, status', { count: 'exact' }).is('deleted_at', null);
@@ -118,6 +123,9 @@ requests.get('/stats', requireAuth, async (c) => {
 requests.get('/', requireAuth, zValidator('query', PaginationQuerySchema), async (c) => {
   const user = c.get('authUser');
   const profile = c.get('profile');
+  if (profile.role === 'faculty' && !(await hasPermission(c.env, profile, 'events.review'))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to review event requests.');
+  }
   const { limit, cursor, status, search } = c.req.valid('query');
   const supabase = getSupabase(c.env);
 
@@ -192,6 +200,7 @@ requests.post(
   zValidator('json', CreateEventRequestSchema),
   async (c) => {
     const user = c.get('authUser');
+    const profile = c.get('profile');
     const body = c.req.valid('json');
     const supabase = getSupabase(c.env);
 
@@ -205,6 +214,7 @@ requests.post(
       .insert({
         student_id: user.id,
         event_name: body.eventName,
+        event_category: body.eventCategory || null,
         start_date: body.startDate,
         end_date: body.endDate,
         venue: body.venue,
@@ -231,7 +241,17 @@ requests.post(
       return errorResponse(c, err.status, err.code, err.message);
     }
 
-    await logAudit(c.env, user.id, 'CREATE_EVENT_REQUEST', 'event_requests', data.id, null, data, c.req.header('CF-Connecting-IP') || '');
+    await logAudit(c, user.id, 'CREATE_EVENT_REQUEST', 'event_requests', data.id, null, data, c.req.header('CF-Connecting-IP') || '');
+
+    // Tell the student's active mentor about the new request (deduplicated).
+    c.executionCtx.waitUntil(
+      notifyMentor(c.env, user.id, 'request_submitted', {
+        requestId: data.id as string,
+        studentName: profile.name,
+        eventName: body.eventName,
+        eventId: data.id as string
+      }).catch((err) => console.error('[mentor-notify] submit failed', err))
+    );
 
     const response = { success: true, request: data };
     await recordIdempotency(c.env, body.idempotencyKey, user.id, response, 201);
@@ -249,6 +269,10 @@ requests.get('/:type/:id', requireAuth, async (c) => {
 
   if (type !== 'event') {
     return errorResponse(c, 400, 'INVALID_TYPE', 'Only event permission requests are supported.');
+  }
+
+  if (profile.role === 'faculty' && !(await hasPermission(c.env, profile, 'events.review'))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to review event requests.');
   }
 
   const { data: requestRecord, error: reqErr } = await supabase
@@ -374,7 +398,7 @@ requests.delete('/:type/:id', requireAuth, requireRole('student'), async (c) => 
   }
 
   await logAudit(
-    c.env,
+    c,
     user.id,
     'WITHDRAW_REQUEST',
     'event_requests',

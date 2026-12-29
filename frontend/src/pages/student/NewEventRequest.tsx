@@ -24,6 +24,7 @@ const memberSchema = z.object({
 
 const EventFormSchema = z.object({
   eventName: z.string().min(3).max(150),
+  eventCategory: z.string().max(80).optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   venue: z.string().min(2).max(150),
@@ -56,6 +57,7 @@ export function NewEventRequest() {
     resolver: zodResolver(EventFormSchema),
     defaultValues: {
       eventName: '',
+      eventCategory: '',
       startDate: '',
       endDate: '',
       venue: '',
@@ -197,6 +199,12 @@ export function NewEventRequest() {
               <label htmlFor="eventName" className="label">Event name</label>
               <Input id="eventName" {...register('eventName')} aria-invalid={!!errors.eventName} />
               {errors.eventName && <p className="field-error">{errors.eventName.message}</p>}
+            </div>
+
+            <div>
+              <label htmlFor="eventCategory" className="label">Event category (optional)</label>
+              <Input id="eventCategory" placeholder="e.g. Hackathon, Conference, Workshop, Sports" {...register('eventCategory')} aria-invalid={!!errors.eventCategory} />
+              {errors.eventCategory && <p className="field-error">{errors.eventCategory.message}</p>}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

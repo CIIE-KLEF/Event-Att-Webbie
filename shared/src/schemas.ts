@@ -34,6 +34,23 @@ export const phoneField = z.string().trim().regex(/^\d{10}$/, 'Phone number must
 // Student year code: Y23, Y24 or Y25 only.
 export const yearField = z.string().trim().regex(/^Y(23|24|25)$/, 'Year must be Y23, Y24 or Y25');
 
+// Student program type: Regular or PBL.
+export const ProgramTypeSchema = z.enum(['Regular', 'PBL']);
+export type ProgramTypeInput = z.infer<typeof ProgramTypeSchema>;
+
+// Accepts common spellings from spreadsheets: regular/reg -> Regular, pbl -> PBL.
+export const programTypeField = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (text === '') return null;
+  const lower = text.toLowerCase();
+  if (lower === 'regular' || lower === 'reg') return 'Regular';
+  if (lower === 'pbl') return 'PBL';
+  return text;
+}, ProgramTypeSchema.nullable().optional());
+
 const teamMemberSchema = z.object({
   name: z.string().trim().min(2, 'Member name is required').max(100),
   id: z.string().trim().min(1, 'Member ID is required').max(50),
@@ -138,6 +155,10 @@ export type ProfileUpdateInput = z.infer<typeof ProfileUpdateSchema>;
 export const CreateEventRequestSchema = z
   .object({
     eventName: z.string().min(3, 'Event name must be at least 3 characters').max(150),
+    eventCategory: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.string().trim().max(80).optional()
+    ),
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be in YYYY-MM-DD format'),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be in YYYY-MM-DD format'),
     venue: z.string().min(2, 'Venue is required').max(150),
@@ -259,6 +280,21 @@ export const CreateFacultySchema = z.object({
 });
 export type CreateFacultyInput = z.infer<typeof CreateFacultySchema>;
 
+// Admin Create Student Schema
+export const CreateStudentSchema = z.object({
+  email: z.string().email('Institutional email required').trim().toLowerCase(),
+  name: z.string().min(2, 'Name must be at least 2 characters').max(100),
+  dept: z.string().min(2, 'Department is required').max(80),
+  studentId: z.string().trim().min(1, 'Student ID is required').max(50),
+  year: yearField,
+  programType: programTypeField,
+  phone: phoneField.optional().nullable(),
+  teamName: z.string().trim().max(100).optional().nullable(),
+  counsellorId: z.string().uuid('Counsellor must be a valid faculty account').optional().nullable(),
+  initialPassword: z.string().min(8, 'Password must be at least 8 characters').optional()
+});
+export type CreateStudentInput = z.infer<typeof CreateStudentSchema>;
+
 // Admin Update Profile Schema (admin can edit every detail)
 export const UpdateProfileStatusSchema = z.object({
   userId: z.string().uuid().optional(),
@@ -270,6 +306,7 @@ export const UpdateProfileStatusSchema = z.object({
   dept: z.string().min(2).max(80).optional(),
   phone: phoneField.optional().nullable(),
   year: yearField.optional().nullable(),
+  programType: programTypeField,
   studentId: z.string().trim().max(50).optional().nullable(),
   empId: z.string().trim().max(50).optional().nullable(),
   displayName: z.string().trim().max(80).optional().nullable(),
@@ -308,6 +345,7 @@ export const ImportRowSchema = z.object({
   studentId: z.string().trim().max(50).optional().nullable(),
   empId: z.string().trim().max(50).optional().nullable(),
   year: yearField.optional().nullable(),
+  programType: programTypeField,
   phone: phoneField.optional().nullable(),
   dept: z.string().trim().max(80).optional().nullable(),
   teamName: z.string().trim().max(100).optional().nullable(),
@@ -322,6 +360,59 @@ export const ImportStudentsSchema = z.object({
   defaultPassword: z.string().min(8).max(72).optional()
 });
 export type ImportStudentsInput = z.infer<typeof ImportStudentsSchema>;
+
+// Bulk update students (admin, students only)
+export const BulkUpdateStudentsSchema = z
+  .object({
+    ids: z.array(z.string().uuid()).min(1, 'Select at least one student').max(50, 'Update at most 50 students at a time'),
+    year: yearField.optional().nullable(),
+    programType: programTypeField,
+    dept: z.string().trim().min(2).max(80).optional().nullable(),
+    teamName: z.string().trim().max(100).optional().nullable(),
+    counsellorId: z.string().uuid().optional().nullable(),
+    status: UserStatusSchema.optional()
+  })
+  .refine(
+    (data) =>
+      data.year !== undefined ||
+      data.programType !== undefined ||
+      data.dept !== undefined ||
+      data.teamName !== undefined ||
+      data.counsellorId !== undefined ||
+      data.status !== undefined,
+    { message: 'Choose at least one field to change' }
+  );
+export type BulkUpdateStudentsInput = z.infer<typeof BulkUpdateStudentsSchema>;
+
+export const BulkDeleteStudentsSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1, 'Select at least one student').max(50, 'Remove at most 50 students at a time')
+});
+export type BulkDeleteStudentsInput = z.infer<typeof BulkDeleteStudentsSchema>;
+
+export const ReportKindSchema = z.enum(['complete', 'batch', 'mentor', 'student', 'weekly', 'monthly', 'event']);
+export type ReportKindInput = z.infer<typeof ReportKindSchema>;
+
+// Mentor mapping management (primary administrator only)
+export const AssignMentorSchema = z.object({
+  mentorId: z.string().uuid('Select a valid faculty mentor'),
+  studentIds: z
+    .array(z.string().uuid('Student ID must be valid'))
+    .min(1, 'Select at least one student')
+    .max(500, 'Assign at most 500 students at once')
+});
+export type AssignMentorInput = z.infer<typeof AssignMentorSchema>;
+
+export const MentorImportRowSchema = z.object({
+  studentId: z.string().trim().min(1, 'Student registration ID is required').max(50),
+  mentorEmail: z.string().email('Mentor email is required').trim().toLowerCase(),
+  mentorEmpId: z.string().trim().max(50).optional().nullable()
+});
+export type MentorImportRowInput = z.infer<typeof MentorImportRowSchema>;
+
+export const MentorImportSchema = z.object({
+  rows: z.array(MentorImportRowSchema).min(1, 'Add at least one row').max(200, 'Import at most 200 rows at a time')
+});
+export type MentorImportInput = z.infer<typeof MentorImportSchema>;
 
 // Pagination Query Schema
 export const PaginationQuerySchema = z.object({

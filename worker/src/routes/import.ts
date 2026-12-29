@@ -9,6 +9,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import { encryptSecret } from '../services/secrets';
 import { sha256Hex } from '../services/mfa';
+import { cleanupOrphanLogin } from '../services/removal';
 import type { Env } from '../config';
 
 const importRoutes = new Hono<{ Bindings: Env }>();
@@ -49,6 +50,7 @@ const STUDENT_COMPARE: Array<{ key: keyof ImportRowInput; label: string }> = [
   { key: 'email', label: 'email' },
   { key: 'dept', label: 'branch' },
   { key: 'year', label: 'year' },
+  { key: 'programType', label: 'program' },
   { key: 'phone', label: 'phone' },
   { key: 'teamName', label: 'team name' },
   { key: 'counsellor', label: 'counsellor' }
@@ -349,11 +351,20 @@ importRoutes.post(
       }
 
       const password = temporaryPassword();
-      const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true
-      });
+      const createLogin = () =>
+        supabase.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true
+        });
+      let { data: userData, error: userErr } = await createLogin();
+      if (userErr && /already|registered|exists/i.test(userErr.message || '')) {
+        if (await cleanupOrphanLogin(c.env, email)) {
+          const retry = await createLogin();
+          userData = retry.data;
+          userErr = retry.error;
+        }
+      }
       if (userErr || !userData?.user) {
         result.rejected += 1;
         result.errors.push({
@@ -455,6 +466,7 @@ importRoutes.post(
         dept: row.dept || 'General',
         student_id: row.studentId || null,
         year: row.year || null,
+        program_type: row.programType || null,
         phone: row.phone || null,
         team_name: row.teamName || null,
         counsellor_id: counsellorId,
@@ -509,11 +521,20 @@ importRoutes.post(
       }
 
       const password = sharedStudentPassword || temporaryPassword();
-      const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true
-      });
+      const createLogin = () =>
+        supabase.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true
+        });
+      let { data: userData, error: userErr } = await createLogin();
+      if (userErr && /already|registered|exists/i.test(userErr.message || '')) {
+        if (await cleanupOrphanLogin(c.env, email)) {
+          const retry = await createLogin();
+          userData = retry.data;
+          userErr = retry.error;
+        }
+      }
       if (userErr || !userData?.user) {
         result.rejected += 1;
         result.errors.push({
@@ -562,7 +583,7 @@ importRoutes.post(
       type: e.type,
       message: e.message
     }));
-    await logAudit(c.env, adminUser.id, 'IMPORT_ROWS', 'profiles', 'bulk', null, {
+    await logAudit(c, adminUser.id, 'IMPORT_ROWS', 'profiles', 'bulk', null, {
       status: issues.length > 0 ? 'needs_attention' : 'completed',
       source: 'student_import',
       facultyCreated: result.facultyCreated,

@@ -7,6 +7,7 @@ import {
   LoginSchema,
   MarkCompletedSchema,
   CreateFacultySchema,
+  CreateStudentSchema,
   PaginationQuerySchema,
   EventInputSchema,
   EventStatusChangeSchema,
@@ -156,8 +157,10 @@ describe('EventStatusChangeSchema and EventImportSchema', () => {
 
 describe('FacultyPermissionsSchema', () => {
   it('accepts known permission keys only', () => {
-    expect(FacultyPermissionsSchema.safeParse({ permissions: ['events.view', 'events.publish'] }).success).toBe(true);
+    expect(FacultyPermissionsSchema.safeParse({ permissions: ['events.view.own', 'events.publish'] }).success).toBe(true);
+    expect(FacultyPermissionsSchema.safeParse({ permissions: ['events.view.all', 'events.approve'] }).success).toBe(true);
     expect(FacultyPermissionsSchema.safeParse({ permissions: ['events.everything'] }).success).toBe(false);
+    expect(FacultyPermissionsSchema.safeParse({ permissions: ['events.view'] }).success).toBe(false);
   });
 });
 
@@ -277,6 +280,25 @@ describe('CreateFacultySchema', () => {
     });
     expect(result.success).toBe(true);
     expect(CreateFacultySchema.safeParse({ email: 'a@b.in', name: 'Dr. X', dept: 'CSE', designation: 'x', initialPassword: 'TempPass123!' }).success).toBe(false);
+  });
+});
+
+describe('CreateStudentSchema', () => {
+  it('accepts a valid student payload', () => {
+    const result = CreateStudentSchema.safeParse({
+      email: 'new.student@kluniversity.in',
+      name: 'New Student',
+      dept: 'CSE',
+      studentId: '2300099999',
+      year: 'Y23',
+      phone: '9876543210'
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('requires student ID and a valid year', () => {
+    expect(CreateStudentSchema.safeParse({ email: 'a@b.in', name: 'AB', dept: 'CSE', studentId: '', year: 'Y23' }).success).toBe(false);
+    expect(CreateStudentSchema.safeParse({ email: 'a@b.in', name: 'AB', dept: 'CSE', studentId: '123', year: 'Y26' }).success).toBe(false);
   });
 });
 

@@ -32,6 +32,16 @@ export function designationLabel(value: string | null | undefined): string {
 
 export type UserStatus = 'active' | 'deactivated';
 
+export type StudentProgram = 'Regular' | 'PBL';
+export const STUDENT_PROGRAMS: StudentProgram[] = ['Regular', 'PBL'];
+
+/** Default program type from a student year. Y25 -> PBL, else Regular. */
+export function defaultStudentProgram(year: string | null | undefined): StudentProgram {
+  const text = (year || '').trim().toUpperCase();
+  if (text === 'Y25') return 'PBL';
+  return 'Regular';
+}
+
 export type RequestStatus =
   | 'Pending'
   | 'Partially Approved'
@@ -51,10 +61,17 @@ export const SYSTEM_ADMIN_ID = 'a0000000-0000-0000-0000-000000000001';
 
 /** Event management and administration permissions. Admins hold every key; faculty get them one by one. */
 export const PERMISSION_KEYS = [
-  'events.view',
+  'events.view.own',
+  'events.view.all',
   'events.create',
-  'events.edit',
-  'events.delete',
+  'events.edit.own',
+  'events.edit.all',
+  'events.delete.own',
+  'events.delete.all',
+  'events.review',
+  'events.approve',
+  'events.reject',
+  'events.export',
   'events.publish',
   'events.archive',
   'events.manage_documents',
@@ -68,13 +85,20 @@ export const PERMISSION_KEYS = [
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
 
 export const PERMISSION_LABELS: Record<PermissionKey, string> = {
-  'events.view': 'View the event management list',
+  'events.view.own': 'View events they created',
+  'events.view.all': 'View events created by all users',
   'events.create': 'Create events and import CSV',
-  'events.edit': 'Edit events they created',
-  'events.delete': 'Delete events they created',
+  'events.edit.own': 'Edit events they created',
+  'events.edit.all': 'Edit events created by any user',
+  'events.delete.own': 'Delete eligible events they created',
+  'events.delete.all': 'Delete eligible events created by any user',
+  'events.review': 'Review submitted event requests',
+  'events.approve': 'Approve event requests when assigned',
+  'events.reject': 'Reject event requests when assigned',
+  'events.export': 'Export event records',
   'events.publish': 'Publish and unpublish events',
   'events.archive': 'Archive events',
-  'events.manage_documents': 'Manage event posters and documents',
+  'events.manage_documents': 'Manage event posters and attachments',
   'events.manage_qr': 'Manage event QR codes',
   'faculty.permissions.manage': 'Manage faculty permissions',
   'admin.accounts.manage': 'Manage administrator accounts',
@@ -102,30 +126,45 @@ export interface PermissionGroup {
 /** Permissions are shown in these groups instead of one long list. */
 export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
-    id: 'events',
-    label: 'Events',
-    description: 'Event list, creating, editing, publishing and event files.',
-    keys: [
-      'events.view',
-      'events.create',
-      'events.edit',
-      'events.delete',
-      'events.publish',
-      'events.archive',
-      'events.manage_documents',
-      'events.manage_qr'
-    ]
+    id: 'events-read',
+    label: 'Events: read',
+    description: 'Which events the user can see in the management list.',
+    keys: ['events.view.own', 'events.view.all']
+  },
+  {
+    id: 'events-write',
+    label: 'Events: create, edit and delete',
+    description: 'Own keys apply only to events the user created. All keys apply to every event.',
+    keys: ['events.create', 'events.edit.own', 'events.edit.all', 'events.delete.own', 'events.delete.all']
+  },
+  {
+    id: 'events-approval',
+    label: 'Events: review and approval',
+    description: 'Review submitted event requests and approve or reject them when assigned.',
+    keys: ['events.review', 'events.approve', 'events.reject']
+  },
+  {
+    id: 'events-publish',
+    label: 'Events: publish and files',
+    description: 'Publish, archive and manage posters, documents and QR codes.',
+    keys: ['events.publish', 'events.archive', 'events.manage_documents', 'events.manage_qr']
+  },
+  {
+    id: 'events-export',
+    label: 'Events: export',
+    description: 'Download event records.',
+    keys: ['events.export']
   },
   {
     id: 'accounts',
-    label: 'Accounts and access',
-    description: 'For a second administrator: reset other accounts and change their access.',
+    label: 'Second administrator: accounts and access',
+    description: 'Reset other accounts, change their access and manage permissions.',
     keys: ['admin.accounts.reset', 'admin.access.manage', 'faculty.permissions.manage', 'admin.accounts.manage']
   },
   {
     id: 'logs',
     label: 'Logs',
-    description: 'See the audit log and failure reports such as import errors.',
+    description: 'See the audit log, detailed entries and failure reports such as import errors.',
     keys: ['admin.logs.view']
   }
 ];
@@ -221,6 +260,7 @@ export interface Profile {
   emp_id?: string | null;
   student_id?: string | null;
   year?: string | null;
+  program_type?: StudentProgram | null;
   phone?: string | null;
   team_name?: string | null;
   counsellor_id?: string | null;
@@ -249,6 +289,7 @@ export interface EventRequest {
   student_name?: string;
   student_dept?: string;
   event_name: string;
+  event_category?: string | null;
   start_date: string; // ISO date YYYY-MM-DD
   end_date: string;
   venue: string;
@@ -266,6 +307,7 @@ export interface EventRequest {
   members?: TeamMember[];
   status: RequestStatus;
   version: number;
+  completed_at?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -324,16 +366,34 @@ export interface DocumentRecord {
   deleted_at: string | null;
 }
 
+export type AuditStatus = 'success' | 'failed' | 'needs_attention';
+export type AuditSeverity = 'info' | 'warning' | 'error';
+
 export interface AuditLog {
   id: string;
-  actor_id: string;
-  actor_name?: string;
+  actor_id: string | null;
+  actor_name?: string | null;
+  actor_role?: string | null;
   action: string;
   entity: string;
   entity_id: string;
+  target_label?: string | null;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
-  ip_hash: string;
+  ip_hash?: string;
+  status?: AuditStatus;
+  severity?: AuditSeverity;
+  request_id?: string | null;
+  http_method?: string | null;
+  endpoint?: string | null;
+  duration_ms?: number | null;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  error_message?: string | null;
+  permission_result?: string | null;
+  db_result?: string | null;
+  timeline?: Array<{ step: string; at?: string; detail?: string; ok?: boolean }> | null;
+  changed_fields?: string[] | null;
   created_at: string;
 }
 
@@ -358,6 +418,7 @@ export interface AssignedStudent {
   dept: string;
   student_id: string | null;
   year: string | null;
+  program_type?: StudentProgram | null;
   phone: string | null;
   team_name: string | null;
   status: UserStatus;

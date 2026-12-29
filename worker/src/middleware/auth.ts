@@ -16,6 +16,7 @@ declare module 'hono' {
     authUser: AuthUser;
     profile: import('@cii/shared').Profile;
     requestId: string;
+    startedAt: number;
   }
 }
 
@@ -83,6 +84,7 @@ export const requireAuth: MiddlewareHandler<{ Bindings: Env }> = async (c, next)
   c.set('authUser', { id: user.sub, email: user.email, role: profile.role });
   c.set('profile', profile);
   c.set('requestId', crypto.randomUUID());
+  c.set('startedAt', Date.now());
 
   await next();
 };

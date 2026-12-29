@@ -76,7 +76,7 @@ onboarding.post(
       })
       .eq('id', user.id);
 
-    await logAudit(c.env, user.id, 'FACULTY_PASSWORD_ONBOARDING', 'profiles', user.id, null, null);
+    await logAudit(c, user.id, 'FACULTY_PASSWORD_ONBOARDING', 'profiles', user.id, null, null);
 
     return c.json({ success: true });
   }
@@ -155,7 +155,7 @@ onboarding.post(
       return errorResponse(c, 500, 'MFA_VERIFY_FAILED', 'Could not save the MFA state.');
     }
 
-    await logAudit(c.env, user.id, 'FACULTY_MFA_ENROLLED', 'profiles', user.id, null, {
+    await logAudit(c, user.id, 'FACULTY_MFA_ENROLLED', 'profiles', user.id, null, {
       codes: hashed.length
     });
 

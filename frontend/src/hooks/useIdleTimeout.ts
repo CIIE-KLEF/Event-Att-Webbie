@@ -21,7 +21,18 @@ export function useIdleTimeout({ timeoutMs, warningMs, onExpire }: IdleTimeoutOp
 
     events.forEach((e) => window.addEventListener(e, updateActivity, { passive: true }));
 
+    // Time spent in a hidden tab does not count as inactivity. When the user
+    // comes back, the countdown starts again from that moment.
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        lastActivityRef.current = Date.now();
+        setShowWarning(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     const interval = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       const elapsed = Date.now() - lastActivityRef.current;
       const remaining = timeoutMs - elapsed;
 
@@ -39,6 +50,7 @@ export function useIdleTimeout({ timeoutMs, warningMs, onExpire }: IdleTimeoutOp
 
     return () => {
       events.forEach((e) => window.removeEventListener(e, updateActivity));
+      document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
     };
   }, [timeoutMs, warningMs]);

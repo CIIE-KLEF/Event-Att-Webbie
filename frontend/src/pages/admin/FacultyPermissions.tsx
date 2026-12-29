@@ -35,12 +35,21 @@ const ADMIN_ONLY = ADMIN_ONLY_PERMISSIONS;
 const sameSet = (a: PermissionKey[], b: PermissionKey[]) =>
   a.length === b.length && a.every((k) => b.includes(k));
 
-// Short label for a group of granted permissions, so the card stays compact.
-const GROUP_SHORT: Record<string, string> = {
-  events: 'Events',
-  accounts: 'Accounts',
-  logs: 'Logs'
-};
+// Compact summary badges on each faculty card.
+const BADGE_GROUPS: Array<{ label: string; keys: PermissionKey[] }> = [
+  {
+    label: 'Events',
+    keys: PERMISSION_GROUPS.filter((g) => g.id.startsWith('events')).flatMap((g) => g.keys)
+  },
+  {
+    label: 'Second admin',
+    keys: PERMISSION_GROUPS.find((g) => g.id === 'accounts')?.keys || []
+  },
+  {
+    label: 'Logs',
+    keys: PERMISSION_GROUPS.find((g) => g.id === 'logs')?.keys || []
+  }
+];
 
 export function FacultyPermissions() {
   const { profile } = useAuth();
@@ -130,8 +139,11 @@ export function FacultyPermissions() {
         <h1 className="mt-2 page-title">Faculty permissions</h1>
         <p className="page-sub">
           Grant event permissions to individual faculty members. Faculty get only the permissions you tick here.
-          Account roles and status for administrators are managed on the{' '}
-          <Link to="/admin/users" className="font-medium text-accent-600 hover:underline">Manage users</Link> page.
+          Own keys work only on events the person created. All keys work on every event. The{' '}
+          <strong>Second administrator</strong> group gives account and log access without making the person a primary
+          administrator. Only the primary administrator can grant or change those keys. Account roles and status are
+          managed on the{' '}
+          <Link to="/admin/users" className="font-medium text-accent-600 hover:underline">People</Link> page.
         </p>
       </header>
 
@@ -180,12 +192,12 @@ export function FacultyPermissions() {
                         {person.permissions.length === 0 ? (
                           <span className="text-[12px] text-muted-foreground">No permissions assigned</span>
                         ) : (
-                          PERMISSION_GROUPS.map((group) => {
+                          BADGE_GROUPS.map((group) => {
                             const count = group.keys.filter((key) => person.permissions.includes(key)).length;
                             if (count === 0) return null;
                             return (
-                              <Badge key={group.id} variant="default">
-                                {GROUP_SHORT[group.id] || group.label} · {count}/{group.keys.length}
+                              <Badge key={group.label} variant="default">
+                                {group.label} · {count}/{group.keys.length}
                               </Badge>
                             );
                           })
@@ -251,7 +263,7 @@ export function FacultyPermissions() {
                                       <span className="block font-medium">{PERMISSION_LABELS[key]}</span>
                                       {locked && (
                                         <span className="block text-[11px] text-muted-foreground">
-                                          Only an administrator can change this.
+                                          Only the primary administrator can change this.
                                         </span>
                                       )}
                                     </span>

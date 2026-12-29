@@ -1,8 +1,9 @@
 import { Outlet, NavLink } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { request } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
 import { OfflineBanner } from '../common/OfflineBanner';
 import { ThemeToggle } from '../common/ThemeToggle';
-import { SessionWarning } from '../common/SessionWarning';
 import { cn } from '../../lib/utils';
 import type { PermissionKey, UserRole } from '@shared/types';
 
@@ -22,22 +23,27 @@ const navLinks: NavItem[] = [
   { to: '/events', label: 'Events', short: 'Events', roles: ['student', 'faculty', 'admin'] },
   { to: '/new-event', label: 'New event request', short: 'Request', roles: ['student'] },
   { to: '/history', label: 'History', roles: ['student'] },
+  { to: '/notifications', label: 'Notifications', short: 'Alerts', roles: ['student'] },
   { to: '/profile', label: 'My profile', short: 'Profile', roles: ['student'] },
 
   // Faculty
+  { to: '/faculty/mentees', label: 'Dashboard', short: 'Dashboard', roles: ['faculty'] },
   { to: '/faculty/students', label: 'My students', short: 'Students', roles: ['faculty'] },
-  { to: '/faculty/queue', label: 'Requests', short: 'Requests', roles: ['faculty'] },
-  { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', roles: ['faculty'] },
+  { to: '/faculty/queue', label: 'Requests', short: 'Requests', roles: ['faculty'], anyPermission: ['events.review'] },
+  { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', roles: ['faculty'], anyPermission: ['events.review'] },
+  { to: '/notifications', label: 'Notifications', short: 'Alerts', roles: ['faculty'] },
   { to: '/faculty/logs', label: 'Logs', short: 'Logs', roles: ['faculty'] },
-  { to: '/admin/events', label: 'Manage events', short: 'Manage', roles: ['faculty', 'admin'], permission: 'events.view' },
-  { to: '/admin/users', label: 'People', short: 'People', roles: ['faculty', 'admin'], anyPermission: ['admin.accounts.reset', 'admin.access.manage'] },
+  { to: '/admin/events', label: 'Manage events', short: 'Manage', roles: ['faculty', 'admin'], anyPermission: ['events.view.own', 'events.view.all'] },
+  { to: '/admin/users', label: 'People', short: 'People', roles: ['faculty'], anyPermission: ['admin.accounts.reset', 'admin.access.manage'] },
   { to: '/admin/permissions', label: 'Permissions', short: 'Access', roles: ['faculty'], anyPermission: ['faculty.permissions.manage', 'admin.access.manage'] },
-  { to: '/admin/audit', label: 'Audit log', short: 'Audit', roles: ['faculty', 'admin'], anyPermission: ['admin.logs.view'] },
+  { to: '/admin/audit', label: 'Audit log', short: 'Audit', roles: ['faculty'], anyPermission: ['admin.logs.view'] },
   { to: '/profile', label: 'My profile', short: 'Profile', roles: ['faculty'] },
 
   // Admin
   { to: '/admin/users', label: 'People', roles: ['admin'] },
   { to: '/admin/requests', label: 'Requests', roles: ['admin'] },
+  { to: '/admin/analytics', label: 'Participation analytics', short: 'Analytics', roles: ['admin'] },
+  { to: '/admin/mentor-mappings', label: 'Mentor mapping', short: 'Mentors', roles: ['admin'] },
   { to: '/admin/permissions', label: 'Permissions', short: 'Access', roles: ['admin'] },
   { to: '/admin/settings', label: 'Approval order', short: 'Approvals', roles: ['admin'] },
   { to: '/admin/import', label: 'Import students', short: 'Import', roles: ['admin'] },
@@ -52,7 +58,14 @@ const roleLabel: Record<string, string> = {
 
 export function AppShell() {
   const { profile, logout } = useAuth();
+  const { data: notificationData } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => request<{ unread: number }>('/api/notifications'),
+    enabled: !!profile,
+    refetchInterval: 60_000
+  });
   if (!profile) return null;
+  const unread = notificationData?.unread || 0;
 
   const granted = new Set(profile.permissions || []);
   const links = navLinks.filter((link) => {
@@ -68,16 +81,28 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <OfflineBanner />
-      <SessionWarning onLogout={logout} />
 
       {/* Desktop rail */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[248px] flex-col border-r border-line bg-card px-4 py-6 md:flex">
-        <div className="px-2">
-          <img src="/logo.webp" alt="KL MDI&E" className="h-9 w-auto" width="90" height="36" />
-          <p className="mt-3 font-display text-[15px] leading-tight tracking-tight">
-            Student Requests &amp; Permissions
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">MDIE department, KL University</p>
+        <div className="flex items-start justify-between px-2">
+          <div>
+            <img src="/logo.webp" alt="KL MDI&E" className="h-9 w-auto" width="90" height="36" />
+            <p className="mt-3 font-display text-[15px] leading-tight tracking-tight">
+              Student Requests &amp; Permissions
+            </p>
+            <p className="mt-1 text-[11px] text-muted-foreground">MDIE department, KL University</p>
+          </div>
+          <NavLink to="/notifications" aria-label="Notifications" className="relative mt-1 flex h-9 w-9 items-center justify-center rounded-full border border-line text-muted-foreground transition-colors hover:text-foreground">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            {unread > 0 && (
+              <span className="absolute -right-1 -top-1 inline-flex min-w-[16px] items-center justify-center rounded-full bg-accent-600 px-1 text-[9px] font-semibold leading-4 text-white">
+                {unread > 99 ? '99+' : unread}
+              </span>
+            )}
+          </NavLink>
         </div>
 
         <p className="mb-2 mt-9 px-2 text-[11px] font-semibold text-muted-foreground">{roleName}</p>
@@ -97,6 +122,11 @@ export function AppShell() {
               }
             >
               {link.label}
+              {link.to === '/notifications' && unread > 0 && (
+                <span className="ml-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-accent-600 px-1 text-[10px] font-semibold leading-4 text-white">
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -135,6 +165,17 @@ export function AppShell() {
       {/* Mobile header */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-card px-4 py-3 md:hidden">
         <div className="flex items-center gap-2.5">
+          <NavLink to="/notifications" aria-label="Notifications" className="relative flex h-8 w-8 items-center justify-center rounded-full border border-line text-muted-foreground">
+            <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            {unread > 0 && (
+              <span className="absolute -right-1 -top-1 inline-flex min-w-[14px] items-center justify-center rounded-full bg-accent-600 px-1 text-[9px] font-semibold leading-3 text-white">
+                {unread > 99 ? '99+' : unread}
+              </span>
+            )}
+          </NavLink>
           <img src="/logo.webp" alt="KL MDI&E" className="h-6 w-auto" width="60" height="24" />
           <div>
             <p className="font-display text-[13px] leading-tight tracking-tight">Student Requests &amp; Permissions</p>
@@ -182,6 +223,7 @@ export function AppShell() {
             }
           >
             {link.short || link.label}
+            {link.to === '/notifications' && unread > 0 ? ` (${unread > 99 ? '99+' : unread})` : ''}
           </NavLink>
         ))}
       </nav>

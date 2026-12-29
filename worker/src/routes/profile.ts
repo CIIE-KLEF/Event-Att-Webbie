@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
 import { ProfileUpdateSchema, PaginationQuerySchema, DesignationInputSchema } from '@cii/shared';
+import { queryAuditLogs } from '../services/auditQuery';
 import { canonicalDesignation } from '../services/designations';
 import { createAuthClient, getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
@@ -9,7 +10,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import type { Env } from '../config';
 import { getCounsellor, listFaculty } from '../services/approvals';
-import { getEffectivePermissions } from '../services/permissions';
+import { getEffectivePermissions, hasPermission } from '../services/permissions';
 
 const profileRoutes = new Hono<{ Bindings: Env }>();
 
@@ -88,7 +89,7 @@ profileRoutes.patch('/', requireAuth, zValidator('json', ProfileUpdateSchema), a
   }
 
   await logAudit(
-    c.env,
+    c,
     user.id,
     'UPDATE_OWN_PROFILE',
     'profiles',
@@ -139,7 +140,7 @@ profileRoutes.post(
       return errorResponse(c, 500, 'MFA_RESET_FAILED', 'Could not reset two-factor authentication.');
     }
 
-    await logAudit(c.env, user.id, 'SELF_MFA_RESET', 'profiles', user.id, {
+    await logAudit(c, user.id, 'SELF_MFA_RESET', 'profiles', user.id, {
       mfa_enabled: profile.mfa_enabled
     }, { mfa_enabled: false });
 
@@ -148,29 +149,72 @@ profileRoutes.post(
 );
 
 // Own activity log, including failures from imports this user ran.
-profileRoutes.get(
-  '/logs',
-  requireAuth,
-  zValidator('query', z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().optional() })),
-  async (c) => {
-    const user = c.get('authUser');
-    const { limit, cursor } = c.req.valid('query');
-    const supabase = getSupabase(c.env);
-    let query = supabase
-      .from('audit_logs')
-      .select('id, actor_id, action, entity, entity_id, before, after, created_at')
-      .eq('actor_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(limit);
-    if (cursor) query = query.lt('created_at', cursor);
-    const { data, error } = await query;
-    if (error) {
-      return errorResponse(c, 500, 'DB_ERROR', 'Could not fetch logs.');
-    }
-    const nextCursor = data && data.length === limit ? data[data.length - 1].created_at : null;
-    return c.json({ data: data || [], nextCursor, hasMore: !!nextCursor });
+const MyLogsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  q: z.string().max(120).optional(),
+  action: z.string().max(80).optional(),
+  module: z.string().max(80).optional(),
+  status: z.enum(['success', 'failed', 'needs_attention']).optional(),
+  severity: z.enum(['info', 'warning', 'error']).optional(),
+  from: z.string().max(40).optional(),
+  to: z.string().max(40).optional(),
+  sort: z.enum(['newest', 'oldest']).default('newest'),
+  attention: z.enum(['true', 'false']).optional()
+});
+
+profileRoutes.get('/logs', requireAuth, zValidator('query', MyLogsQuerySchema), async (c) => {
+  const user = c.get('authUser');
+  try {
+    const result = await queryAuditLogs(c.env, c.req.valid('query'), user.id);
+    return c.json(result);
+  } catch (error) {
+    console.error('[my-logs] query failed', error);
+    return errorResponse(c, 500, 'DB_ERROR', 'Could not fetch logs.');
   }
-);
+});
+
+// Complete detail for one of the signed-in user's own entries.
+profileRoutes.get('/logs/:id', requireAuth, async (c) => {
+  const user = c.get('authUser');
+  const id = c.req.param('id');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return errorResponse(c, 400, 'INVALID_ID', 'Invalid log id.');
+  }
+  const supabase = getSupabase(c.env);
+  const { data: log, error } = await supabase
+    .from('audit_logs')
+    .select('*, profiles:actor_id(id, name, role, email)')
+    .eq('id', id)
+    .eq('actor_id', user.id)
+    .single();
+  if (error || !log) {
+    return errorResponse(c, 404, 'NOT_FOUND', 'Log entry not found.');
+  }
+  const join = (log as { profiles?: { name?: string; role?: string; email?: string } | null }).profiles;
+  const { profiles: _profiles, ...rest } = log as Record<string, unknown>;
+  let related: Array<Record<string, unknown>> = [];
+  if (rest.request_id) {
+    const { data: siblings } = await supabase
+      .from('audit_logs')
+      .select('id, action, entity, entity_id, status, severity, error_message, created_at')
+      .eq('request_id', rest.request_id as string)
+      .eq('actor_id', user.id)
+      .order('created_at', { ascending: true })
+      .limit(50);
+    related = siblings ?? [];
+  }
+  return c.json({
+    data: {
+      ...rest,
+      actor_name: (rest.actor_name as string | null) || join?.name || null,
+      actor_role: join?.role || (rest.actor_role as string | null) || null,
+      actor_email: join?.email || null,
+      actor_permissions: await getEffectivePermissions(c.env, c.get('profile'))
+    },
+    related
+  });
+});
 
 // Active approvers for event permission requests, with the names students see.
 profileRoutes.get('/approvers', requireAuth, async (c) => {
@@ -187,7 +231,7 @@ profileRoutes.get(
   zValidator('query', PaginationQuerySchema),
   async (c) => {
     const profile = c.get('profile');
-    if (profile.role !== 'admin') {
+    if (profile.role !== 'admin' && !(await hasPermission(c.env, profile, 'admin.access.manage'))) {
       return errorResponse(c, 403, 'FORBIDDEN', 'Admin access required.');
     }
     const faculty = await listFaculty(c.env);
@@ -215,7 +259,7 @@ profileRoutes.patch(
     const label = await canonicalDesignation(c.env, designation);
     const { error } = await getSupabase(c.env).from('profiles').update({ designation: label, updated_at: new Date().toISOString() }).eq('id', user.id);
     if (error) return errorResponse(c, 500, 'DB_ERROR', 'Could not save the designation.');
-    await logAudit(c.env, user.id, 'UPDATE_DESIGNATION', 'profiles', user.id, null, { designation: label }, c.req.header('CF-Connecting-IP') || '');
+    await logAudit(c, user.id, 'UPDATE_DESIGNATION', 'profiles', user.id, null, { designation: label }, c.req.header('CF-Connecting-IP') || '');
     return c.json({ designation: label });
   }
 );

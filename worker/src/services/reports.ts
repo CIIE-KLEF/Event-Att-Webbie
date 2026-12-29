@@ -8,7 +8,7 @@ export async function studentRows(env: Env, counsellorId?: string) {
   const supabase = getSupabase(env);
   let query = supabase
     .from('profiles')
-    .select('name, email, dept, student_id, year, phone, team_name, status, counsellor_id, created_at')
+    .select('name, email, dept, student_id, year, program_type, phone, team_name, status, counsellor_id, created_at')
     .eq('role', 'student')
     .order('name', { ascending: true })
     .limit(REPORT_LIMIT);
@@ -29,6 +29,7 @@ export async function studentRows(env: Env, counsellorId?: string) {
     Branch: p.dept,
     'Student ID': p.student_id,
     Year: p.year,
+    Program: p.program_type,
     Phone: p.phone,
     Team: p.team_name,
     Counsellor: p.counsellor_id ? names.get(p.counsellor_id) || '' : '',

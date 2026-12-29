@@ -15,6 +15,7 @@ import {
   type EventStatus,
   type PortalEvent
 } from '@shared/types';
+import { eventCapabilities } from '@shared/rbac';
 import { DEADLINE_TONE, EVENT_STATUS_TONE, deadlineState, deadlineText, shortDate } from '../../lib/events';
 import {
   EVENT_CSV_COLUMNS,
@@ -56,11 +57,15 @@ export function ManageEvents() {
     [profile]
   );
   const can = (key: string) => perms.has(key);
+  const caps = useMemo(
+    () => eventCapabilities(profile?.role, profile?.permissions || [], profile?.id),
+    [profile]
+  );
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['events', 'manage'],
     queryFn: () => request<{ data: PortalEvent[] }>('/api/events?scope=manage&status=all'),
-    enabled: can('events.view')
+    enabled: caps.canViewList
   });
 
   const statusMutation = useMutation({
@@ -88,7 +93,7 @@ export function ManageEvents() {
     onError: (err) => toast.error(err instanceof ApiRequestError ? err.message : 'Could not delete the event.')
   });
 
-  if (!can('events.view')) {
+  if (!caps.canViewList) {
     return <NoPermission />;
   }
 
@@ -121,7 +126,7 @@ export function ManageEvents() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {can('events.create') && (
+          {caps.canCreate && (
             <>
               <Button variant="outline" onClick={() => setShowImport((v) => !v)}>
                 {showImport ? 'Close CSV import' : 'Import CSV'}
@@ -134,7 +139,7 @@ export function ManageEvents() {
         </div>
       </header>
 
-      {showImport && can('events.create') && (
+      {showImport && caps.canCreate && (
         <CsvImportPanel
           existing={events}
           onDone={() => {
@@ -191,7 +196,6 @@ export function ManageEvents() {
       ) : (
         <div className="space-y-3">
           {visible.map((event) => {
-            const isOwner = profile?.role === 'admin' || event.created_by === profile?.id;
             const state = deadlineState(event);
             return (
               <Card key={event.id}>
@@ -210,7 +214,7 @@ export function ManageEvents() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {(can('events.edit') && (profile?.role === 'admin' || event.created_by === profile?.id)) && (
+                      {caps.canEdit(event.created_by) && (
                         <Link to={`/admin/events/${event.id}`}>
                           <Button size="sm" variant="outline">Edit</Button>
                         </Link>
@@ -258,12 +262,12 @@ export function ManageEvents() {
                           Archive
                         </Button>
                       )}
-                      {can('events.delete') && isOwner && (
+                      {caps.canDelete(event.created_by) && (
                         <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(event)}>
                           Delete
                         </Button>
                       )}
-                      {can('events.view') && (
+                      {caps.canViewEvent(event.created_by) && (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -317,7 +321,7 @@ function NoPermission() {
       <CardContent className="py-10 text-center">
         <p className="font-display text-lg">You do not have access</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Event management needs the <code>events.view</code> permission. Ask an administrator to grant it to you.
+          Event management needs the <code>events.view.own</code> or <code>events.view.all</code> permission. Ask an administrator to grant it to you.
         </p>
         <Link to="/" className="mt-4 inline-block">
           <Button size="sm" variant="outline">Back to home page</Button>

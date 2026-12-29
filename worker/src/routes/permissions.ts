@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { FacultyPermissionsSchema, PERMISSION_KEYS, ADMIN_ONLY_PERMISSIONS, type PermissionKey } from '@cii/shared';
+import { FacultyPermissionsSchema, PERMISSION_KEYS, blockedPrivilegedChanges, type PermissionKey } from '@cii/shared';
 import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { hasPermission, getGrantedPermissions, getEffectivePermissions } from '../services/permissions';
@@ -112,9 +112,16 @@ permissions.put('/faculty/:id', zValidator('json', FacultyPermissionsSchema), as
   const current = await getGrantedPermissions(env, targetId);
   const currentSet = new Set(current);
 
-  // Only an administrator can grant or revoke the privileged keys.
-  if (!actorIsAdmin && ADMIN_ONLY_PERMISSIONS.some((k) => requested.has(k) !== currentSet.has(k))) {
-    return errorResponse(c, 403, 'ADMIN_ONLY', 'Only an administrator can change this permission.');
+  // Only an administrator can grant or revoke the privileged keys. This also
+  // stops a second administrator from raising their own access or that of others.
+  const blocked = blockedPrivilegedChanges(profile.role, current, [...requested]);
+  if (blocked.length > 0) {
+    return errorResponse(
+      c,
+      403,
+      'ADMIN_ONLY',
+      `Only the primary administrator can change these permissions: ${blocked.join(', ')}.`
+    );
   }
 
   const toAdd = [...requested].filter((k) => !currentSet.has(k));
@@ -129,7 +136,11 @@ permissions.put('/faculty/:id', zValidator('json', FacultyPermissionsSchema), as
       .eq('permission_key', key)
       .is('revoked_at', null);
     if (error) return errorResponse(c, 500, 'DB_ERROR', 'Could not revoke the permission.');
-    await logAudit(env, user.id, 'REVOKE_PERMISSION', 'faculty_permissions', targetId, { permission: key }, { revoked: true });
+    await logAudit(c, user.id, 'REVOKE_PERMISSION', 'faculty_permissions', targetId, { permission: key, faculty: target.name }, { permission: key, faculty: target.name, revoked: true }, '', {
+      targetLabel: target.name,
+      permissionResult: actorIsAdmin ? 'Allowed: administrator' : 'Allowed: faculty.permissions.manage or admin.access.manage',
+      dbResult: 'Permission row updated (revoked_at set)'
+    });
   }
   for (const key of toAdd) {
     const { error } = await supabase.from('faculty_permissions').insert({
@@ -138,7 +149,11 @@ permissions.put('/faculty/:id', zValidator('json', FacultyPermissionsSchema), as
       granted_by: user.id
     });
     if (error) return errorResponse(c, 500, 'DB_ERROR', 'Could not grant the permission.');
-    await logAudit(env, user.id, 'GRANT_PERMISSION', 'faculty_permissions', targetId, null, { permission: key, faculty: target.name });
+    await logAudit(c, user.id, 'GRANT_PERMISSION', 'faculty_permissions', targetId, null, { permission: key, faculty: target.name }, '', {
+      targetLabel: target.name,
+      permissionResult: actorIsAdmin ? 'Allowed: administrator' : 'Allowed: faculty.permissions.manage or admin.access.manage',
+      dbResult: 'Permission row inserted'
+    });
   }
 
   return c.json({ success: true, permissions: await getGrantedPermissions(env, targetId) });

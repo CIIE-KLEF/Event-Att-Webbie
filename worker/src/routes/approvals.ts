@@ -8,6 +8,8 @@ import { rateLimit } from '../middleware/rateLimit';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse, mapSupabaseError } from '../utils/response';
 import { getResolvedSteps, resolveApproverKey } from '../services/approvals';
+import { hasPermission } from '../services/permissions';
+import { notifyMentor, notifyStudent } from '../services/participation';
 import type { Env } from '../config';
 
 const approvals = new Hono<{ Bindings: Env }>();
@@ -65,6 +67,20 @@ approvals.post(
       return c.json(idemp.responseBody, idemp.statusCode as 200);
     }
 
+    // Granular approval permission. The assigned step is still required, so a
+    // permission alone can never bypass the mandatory approval chain.
+    if (profile.role === 'faculty') {
+      const needed = body.decision === 'approved' ? 'events.approve' : 'events.reject';
+      if (!(await hasPermission(c.env, profile, needed))) {
+        return errorResponse(
+          c,
+          403,
+          'FORBIDDEN',
+          `You do not have permission to ${body.decision === 'approved' ? 'approve' : 'reject'} event requests.`
+        );
+      }
+    }
+
     // The approver step comes from the editable hierarchy. The first step is
     // the student's own counsellor, so look up that counsellor first.
     const { data: reqRow } = await supabase.from('event_requests').select('student_id').eq('id', body.requestId).maybeSingle();
@@ -107,14 +123,24 @@ approvals.post(
     }
 
     await logAudit(
-      c.env,
+      c,
       user.id,
       `DECISION_${body.decision.toUpperCase()}`,
       'approvals',
       body.requestId,
       { version: body.expectedVersion, approverKey },
       data,
-      c.req.header('CF-Connecting-IP') || ''
+      c.req.header('CF-Connecting-IP') || '',
+      {
+        targetLabel: `Event request ${body.requestId}`,
+        permissionResult: profile.role === 'admin' ? 'Allowed: administrator' : `Allowed: events.${body.decision === 'approved' ? 'approve' : 'reject'} + assigned step ${approverKey}`,
+        dbResult: 'process_request_decision completed',
+        timeline: [
+          { step: 'Checked permission and assigned step', detail: approverKey, ok: true },
+          { step: 'Saved decision', detail: body.decision, ok: true },
+          { step: 'Recalculated request status', detail: String((data as { newStatus?: string } | null)?.newStatus || ''), ok: true }
+        ]
+      }
     );
 
     // Optional email notification dispatch
@@ -130,6 +156,39 @@ approvals.post(
         const title = reqData.event_name || 'Request';
         c.executionCtx.waitUntil(
           notifyRequestDecision(c.env, studentUser.user.email, title, data.newStatus)
+        );
+      }
+      // Final approved or rejected outcomes go to the student's active mentor.
+      const newStatus = (data as { newStatus?: string } | null)?.newStatus;
+      if (newStatus === 'Approved' || newStatus === 'Rejected') {
+        const { data: studentProfile } = await supabase
+          .from('profiles')
+          .select('name')
+          .eq('id', reqData.student_id)
+          .maybeSingle();
+        c.executionCtx.waitUntil(
+          notifyMentor(
+            c.env,
+            reqData.student_id as string,
+            newStatus === 'Approved' ? 'request_approved' : 'request_rejected',
+            {
+              requestId: body.requestId,
+              studentName: (studentProfile?.name as string) || 'A student',
+              eventName: reqData.event_name || 'an event',
+              eventId: body.requestId
+            }
+          ).catch((err) => console.error('[mentor-notify] decision failed', err))
+        );
+        c.executionCtx.waitUntil(
+          notifyStudent(
+            c.env,
+            reqData.student_id as string,
+            newStatus === 'Approved' ? 'request_approved' : 'request_rejected',
+            {
+              requestId: body.requestId,
+              eventName: reqData.event_name || 'an event'
+            }
+          ).catch((err) => console.error('[student-notify] decision failed', err))
         );
       }
     }
@@ -238,18 +297,44 @@ approvals.post(
     }
 
     await logAudit(
-      c.env,
+      c,
       user.id,
       'MARK_EVENT_COMPLETED',
       'event_requests',
       body.requestId,
       { version: body.expectedVersion, status: eventReq.status },
       data,
-      c.req.header('CF-Connecting-IP') || ''
+      c.req.header('CF-Connecting-IP') || '',
+      {
+        targetLabel: `Event request ${body.requestId}`,
+        permissionResult: profile.role === 'admin' ? 'Allowed: administrator' : 'Allowed: first approver step',
+        dbResult: 'mark_event_completed completed'
+      }
     );
 
     const response = { success: true, ...data };
     await recordIdempotency(c.env, body.idempotencyKey, user.id, response, 200);
+
+    // Participation is now verified: tell the active mentor.
+    const { data: studentProfile } = await supabase
+      .from('profiles')
+      .select('name')
+      .eq('id', eventReq.student_id as string)
+      .maybeSingle();
+    c.executionCtx.waitUntil(
+      notifyMentor(c.env, eventReq.student_id as string, 'participation_verified', {
+        requestId: body.requestId,
+        studentName: (studentProfile?.name as string) || 'A student',
+        eventName: eventReq.event_name || 'an event',
+        eventId: body.requestId
+      }).catch((err) => console.error('[mentor-notify] verified failed', err))
+    );
+    c.executionCtx.waitUntil(
+      notifyStudent(c.env, eventReq.student_id as string, 'participation_verified', {
+        requestId: body.requestId,
+        eventName: eventReq.event_name || 'an event'
+      }).catch((err) => console.error('[student-notify] verified failed', err))
+    );
 
     return c.json(response);
   }

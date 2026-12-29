@@ -13,6 +13,7 @@ import {
   resetLoginFailures
 } from '../middleware/auth';
 import { getCounsellor } from '../services/approvals';
+import { cleanupOrphanLogin } from '../services/removal';
 import { getEffectivePermissions } from '../services/permissions';
 import {
   normalizeRecoveryCode,
@@ -74,15 +75,27 @@ auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) 
 
   if (error || !data.session) {
     await registerLoginFailure(c.env, body.email, ip);
-    await logAudit(c.env, '', 'LOGIN_FAILURE', 'auth', body.email, null, { ip_hash: ip });
-    return errorResponse(c, 401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+    const email = body.email.trim().toLowerCase();
+    // Tell the user whether the account exists or only the password is wrong.
+    const { data: account } = await getSupabase(c.env)
+      .from('profiles')
+      .select('id, status')
+      .eq('email', email)
+      .maybeSingle();
+    const notFound = !account;
+    const code = notFound ? 'ACCOUNT_NOT_FOUND' : 'INVALID_PASSWORD';
+    const message = notFound
+      ? 'No account was found for this email address. Check the email or ask an administrator to create the account.'
+      : 'The password is not correct for this email address. Check the password and try again.';
+    await logAudit(c, '', 'LOGIN_FAILURE', 'auth', email, null, { ip_hash: ip, reason: code });
+    return errorResponse(c, notFound ? 404 : 401, code, message);
   }
 
   // Bookkeeping does not need to delay the user.
   c.executionCtx.waitUntil(
     Promise.all([
       resetLoginFailures(c.env, body.email),
-      logAudit(c.env, data.user.id, 'LOGIN_SUCCESS', 'auth', data.user.id, null, { ip_hash: ip })
+      logAudit(c, data.user.id, 'LOGIN_SUCCESS', 'auth', data.user.id, null, { ip_hash: ip })
     ])
   );
 
@@ -178,7 +191,7 @@ auth.post('/mfa/challenge', authRateLimiter, zValidator('json', MfaChallengeSche
         .from('profiles')
         .update({ mfa_recovery_codes: codes.filter((x) => x !== hashed), updated_at: new Date().toISOString() })
         .eq('id', profile.id);
-      await logAudit(c.env, profile.id, 'MFA_RECOVERY_CODE_USED', 'profiles', profile.id, null, {
+      await logAudit(c, profile.id, 'MFA_RECOVERY_CODE_USED', 'profiles', profile.id, null, {
         remaining: codes.length - 1
       });
     }
@@ -237,7 +250,7 @@ auth.post('/change-password', requireAuth, zValidator('json', PasswordUpdateSche
   if (error) {
     return errorResponse(c, 400, 'PASSWORD_UPDATE_FAILED', 'Could not update the password.');
   }
-  await logAudit(c.env, user.id, 'PASSWORD_CHANGE', 'auth', user.id, null, null, c.req.header('CF-Connecting-IP') || '');
+  await logAudit(c, user.id, 'PASSWORD_CHANGE', 'auth', user.id, null, null, c.req.header('CF-Connecting-IP') || '');
   return c.json({ message: 'Password updated.' });
 });
 
@@ -266,14 +279,24 @@ auth.post('/signup', authRateLimiter, zValidator('json', StudentRegisterSchema),
     return errorResponse(c, 409, 'EMAIL_EXISTS', 'An account with this email already exists. Please sign in.');
   }
 
-  const { data: userData, error: userErr } = await supabase.auth.admin.createUser({
-    email: body.email,
-    password: body.password,
-    email_confirm: true
-  });
+  const createLogin = () =>
+    supabase.auth.admin.createUser({
+      email: body.email,
+      password: body.password,
+      email_confirm: true
+    });
+  let { data: userData, error: userErr } = await createLogin();
+  if (userErr && /already|registered|exists/i.test(userErr.message || '')) {
+    // A deleted profile can leave its login behind. Clear it, then try once more.
+    if (await cleanupOrphanLogin(c.env, body.email)) {
+      const retry = await createLogin();
+      userData = retry.data;
+      userErr = retry.error;
+    }
+  }
 
   if (userErr || !userData?.user) {
-    const msg = userErr?.message?.toLowerCase().includes('already') 
+    const msg = /already|registered|exists/i.test(userErr?.message || '')
       ? 'An account with this email already exists. Please sign in.'
       : 'Could not create the account. Please try again.';
     return errorResponse(c, 400, 'REGISTRATION_FAILED', msg);
@@ -296,7 +319,7 @@ auth.post('/signup', authRateLimiter, zValidator('json', StudentRegisterSchema),
     return errorResponse(c, 500, 'PROFILE_CREATION_FAILED', 'Could not create your student profile.');
   }
 
-  await logAudit(c.env, userData.user.id, 'SELF_REGISTRATION', 'profiles', userData.user.id, null, {
+  await logAudit(c, userData.user.id, 'SELF_REGISTRATION', 'profiles', userData.user.id, null, {
     role: 'student',
     name: body.name,
     dept: body.dept

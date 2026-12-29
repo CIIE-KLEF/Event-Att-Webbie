@@ -3,7 +3,7 @@
 export function roleHome(role: string | null | undefined): string {
   switch (role) {
     case 'faculty':
-      return '/faculty/queue';
+      return '/faculty/mentees';
     case 'admin':
       return '/admin/users';
     case 'student':

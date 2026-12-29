@@ -1,6 +1,31 @@
 import type { Context } from 'hono';
+import { logAudit } from '../services/audit';
+
+const DENIED_CODES = new Set(['FORBIDDEN', 'ADMIN_ONLY', 'PROTECTED_ACCOUNT', 'NOT_APPROVER', 'SELF_CHANGE']);
 
 export function errorResponse(c: Context, status: number, code: string, message: string) {
+  if (status === 403 && DENIED_CODES.has(code)) {
+    const ctx = c as unknown as { get: (key: string) => unknown; req: { path: string } };
+    const actor = ctx.get('authUser') as { id?: string } | undefined;
+    if (actor?.id) {
+      const log = logAudit(
+        c as never,
+        actor.id,
+        'ACCESS_DENIED',
+        'access',
+        `${ctx.req.path}`,
+        null,
+        { status: 'failed', code, message },
+        '',
+        { permissionResult: `Denied (${code})`, error: message, targetLabel: ctx.req.path }
+      ).catch(() => undefined);
+      try {
+        c.executionCtx.waitUntil(log);
+      } catch {
+        // No execution context (for example in a unit test): the insert still runs.
+      }
+    }
+  }
   return c.json({ error: { code, message } }, status as 200);
 }
 

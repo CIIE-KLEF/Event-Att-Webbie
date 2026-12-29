@@ -5,6 +5,7 @@ import {
   EventInputSchema,
   EventStatusChangeSchema,
   EventImportSchema,
+  eventCapabilities,
   type EventInput,
   type EventStatus,
   type PermissionKey
@@ -13,7 +14,7 @@ import { getSupabase } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
 import { errorResponse } from '../utils/response';
-import { hasPermission } from '../services/permissions';
+import { hasPermission, getEffectivePermissions } from '../services/permissions';
 import {
   uploadToR2,
   downloadFromR2,
@@ -46,6 +47,14 @@ async function can(
 ): Promise<boolean> {
   const profile = c.get('profile');
   return hasPermission(c.env, profile, key);
+}
+
+// Own keys act on the actor's events; all keys act on every event.
+async function getCaps(c: Context<{ Bindings: Env }>) {
+  const profile = c.get('profile');
+  const actor = c.get('authUser');
+  const granted = await getEffectivePermissions(c.env, profile);
+  return eventCapabilities(profile.role, granted, actor?.id);
 }
 
 function slugify(text: string): string {
@@ -110,7 +119,7 @@ async function auditEvent(
     new_values: next
   });
   await logAudit(
-    c.env,
+    c,
     actor?.id || '',
     `EVENT_${action.toUpperCase()}`,
     'events',
@@ -138,14 +147,18 @@ events.get('/', zValidator('query', ListQuerySchema), async (c) => {
   const query = c.req.valid('query');
   const supabase = getSupabase(c.env);
   const manage = query.scope === 'manage';
+  const actor = c.get('authUser');
+  const capabilities = await getCaps(c);
 
-  if (manage && !(await can(c, 'events.view'))) {
+  if (manage && !capabilities.canViewList) {
     return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view the event management list.');
   }
 
   let dbQuery = supabase.from('events').select('*').is('deleted_at', null);
 
   if (manage) {
+    // A user with only view-own sees the events they created.
+    if (!capabilities.viewAll) dbQuery = dbQuery.eq('created_by', actor.id);
     if (query.status && query.status !== 'all') dbQuery = dbQuery.eq('status', query.status);
   } else {
     dbQuery = dbQuery.eq('status', 'published');
@@ -252,14 +265,33 @@ events.post('/import', rateLimit({ max: 10, windowSeconds: 60 }), zValidator('js
       type: r.status === 'skipped' ? 'duplicate' : 'invalid',
       message: r.reason || (r.errors && r.errors.length > 0 ? r.errors.join('; ') : 'Row was not imported.')
     }));
-  await logAudit(c.env, actor.id, 'EVENT_IMPORT', 'events', '', null, {
-    status: issues.length > 0 ? 'needs_attention' : 'completed',
-    source: 'event_import',
-    created,
-    skipped,
-    invalid,
-    issues: issues.slice(0, 100)
-  });
+  await logAudit(
+    c,
+    actor.id,
+    'EVENT_IMPORT',
+    'events',
+    '',
+    null,
+    {
+      status: issues.length > 0 ? 'needs_attention' : 'completed',
+      source: 'event_import',
+      created,
+      skipped,
+      invalid,
+      issues: issues.slice(0, 100)
+    },
+    '',
+    {
+      targetLabel: 'Event CSV import',
+      permissionResult: 'Allowed: events.create',
+      dbResult: `${created} rows saved as drafts`,
+      timeline: [
+        { step: 'Received CSV rows', detail: `${body.rows.length} rows`, ok: true, at: new Date().toISOString() },
+        { step: 'Validated and checked duplicates', detail: `${skipped} duplicate, ${invalid} invalid`, ok: issues.length === 0, at: new Date().toISOString() },
+        { step: 'Saved drafts', detail: `${created} created`, ok: true, at: new Date().toISOString() }
+      ]
+    }
+  );
   return c.json({ success: true, created, skipped, invalid, results });
 });
 
@@ -283,7 +315,8 @@ events.get('/:idOrSlug', async (c) => {
   }
 
   if (event.status !== 'published') {
-    if (!(await can(c, 'events.view'))) {
+    const capabilities = await getCaps(c);
+    if (!capabilities.canViewEvent(event.created_by)) {
       return errorResponse(c, 404, 'NOT_FOUND', 'Event not found.');
     }
   }
@@ -328,19 +361,16 @@ events.post('/', rateLimit({ max: 30, windowSeconds: 60 }), zValidator('json', E
 // Status changes go through /:id/status so publish permission is enforced.
 // ---------------------------------------------------------------------------
 events.patch('/:id', zValidator('json', EventInputSchema.partial()), async (c) => {
-  if (!(await can(c, 'events.edit'))) {
-    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to edit events.');
-  }
-  const profile = c.get('profile');
   const actor = c.get('authUser');
+  const capabilities = await getCaps(c);
   const id = c.req.param('id');
   const input = c.req.valid('json');
   const supabase = getSupabase(c.env);
 
   const { data: existing } = await supabase.from('events').select('*').eq('id', id).is('deleted_at', null).maybeSingle();
   if (!existing) return errorResponse(c, 404, 'NOT_FOUND', 'Event not found.');
-  if (profile.role !== 'admin' && existing.created_by !== actor.id) {
-    return errorResponse(c, 403, 'FORBIDDEN', 'You can edit only the events you created.');
+  if (!capabilities.canEdit(existing.created_by)) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to edit this event. You can edit only events you created.');
   }
 
   const updates = { ...inputToRow(input), updated_by: actor.id, updated_at: new Date().toISOString() };
@@ -359,18 +389,15 @@ events.patch('/:id', zValidator('json', EventInputSchema.partial()), async (c) =
 // Delete (soft delete, kept for the audit trail)
 // ---------------------------------------------------------------------------
 events.delete('/:id', async (c) => {
-  if (!(await can(c, 'events.delete'))) {
-    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to delete events.');
-  }
-  const profile = c.get('profile');
   const actor = c.get('authUser');
+  const capabilities = await getCaps(c);
   const id = c.req.param('id');
   const supabase = getSupabase(c.env);
 
   const { data: existing } = await supabase.from('events').select('*').eq('id', id).is('deleted_at', null).maybeSingle();
   if (!existing) return errorResponse(c, 404, 'NOT_FOUND', 'Event not found.');
-  if (profile.role !== 'admin' && existing.created_by !== actor.id) {
-    return errorResponse(c, 403, 'FORBIDDEN', 'You can delete only the events you created.');
+  if (!capabilities.canDelete(existing.created_by)) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to delete this event. You can delete only events you created.');
   }
 
   const { error } = await supabase
@@ -503,10 +530,13 @@ events.get('/:id/documents/:docId', async (c) => {
   const supabase = getSupabase(c.env);
   if (!c.env.R2_BUCKET) return errorResponse(c, 503, 'STORAGE_NOT_CONFIGURED', 'Document storage is not configured.');
 
-  const { data: event } = await supabase.from('events').select('id, status').eq('id', eventId).is('deleted_at', null).maybeSingle();
+  const { data: event } = await supabase.from('events').select('id, status, created_by').eq('id', eventId).is('deleted_at', null).maybeSingle();
   if (!event) return errorResponse(c, 404, 'NOT_FOUND', 'Event not found.');
-  if (event.status !== 'published' && !(await can(c, 'events.view'))) {
-    return errorResponse(c, 404, 'NOT_FOUND', 'Event not found.');
+  if (event.status !== 'published') {
+    const capabilities = await getCaps(c);
+    if (!capabilities.canViewEvent(event.created_by)) {
+      return errorResponse(c, 404, 'NOT_FOUND', 'Event not found.');
+    }
   }
 
   const { data: doc } = await supabase.from('event_documents').select('*').eq('id', docId).eq('event_id', eventId).maybeSingle();
@@ -554,11 +584,14 @@ events.delete('/:id/documents/:docId', async (c) => {
 // Audit trail for one event
 // ---------------------------------------------------------------------------
 events.get('/:id/audit', async (c) => {
-  if (!(await can(c, 'events.view'))) {
-    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view event history.');
-  }
   const supabase = getSupabase(c.env);
   const id = c.req.param('id');
+  const { data: eventRow } = await supabase.from('events').select('id, created_by').eq('id', id).maybeSingle();
+  if (!eventRow) return errorResponse(c, 404, 'NOT_FOUND', 'Event not found.');
+  const capabilities = await getCaps(c);
+  if (!capabilities.canViewEvent(eventRow.created_by)) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have permission to view event history.');
+  }
   const { data, error } = await supabase
     .from('event_audit_logs')
     .select('*')

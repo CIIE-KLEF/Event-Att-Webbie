@@ -76,7 +76,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 async function refreshAndRetry<T>(path: string, options: RequestInit, timeoutMs: number): Promise<T> {
   const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
   if (refreshErr || !refreshed?.session) {
-    throw new ApiRequestError(401, 'REFRESH_FAILED', 'Could not refresh the session.');
+    throw new ApiRequestError(401, 'REFRESH_FAILED', 'Your session expired. Please sign in again.');
   }
   return request<T>(path, options, refreshed.session.access_token, timeoutMs);
 }
@@ -110,7 +110,15 @@ export async function request<T>(
     timeoutMs
   );
 
-  if (res.status === 401 && !tokenOverride) {
+  // Only a request that carried a session token can refresh it. Login and
+  // other auth errors must reach the screen with their real message.
+  const isAuthCall =
+    path.startsWith('/api/auth/login') ||
+    path.startsWith('/api/auth/signup') ||
+    path.startsWith('/api/auth/refresh') ||
+    path.startsWith('/api/auth/reset-password') ||
+    path.startsWith('/api/auth/mfa/challenge');
+  if (res.status === 401 && !tokenOverride && token && !isAuthCall) {
     return refreshAndRetry<T>(path, options, timeoutMs);
   }
 
