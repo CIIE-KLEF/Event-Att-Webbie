@@ -13,7 +13,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import { MAX_UPLOAD_FILE_SIZE, ALLOWED_EVENT_PROOF_MIMES, type Env } from '../config';
 import { getResolvedSteps } from '../services/approvals';
-import { isActiveMentee, notifyMentor } from '../services/participation';
+import { notifyMentor } from '../services/participation';
 
 const documents = new Hono<{ Bindings: Env }>();
 
@@ -174,11 +174,8 @@ documents.get('/download/:id', requireAuth, async (c) => {
       authorized = owner?.counsellor_id === user.id;
     }
 
-    // An active mentor may read only event proof of their current mentees.
-    // Reassignment removes the active mapping, so access stops at once.
-    if (!authorized && docRecord.category === 'event_proof' && docRecord.request_type === 'event') {
-      authorized = await isActiveMentee(c.env, user.id, docRecord.owner_id as string);
-    }
+    // Mentors never read uploaded proofs. Mentor access is read-only participation
+    // data, and proofs stay with admins, approvers and the student's counsellor.
   }
 
   if (!authorized) {

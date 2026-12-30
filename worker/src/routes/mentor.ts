@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import {
@@ -8,25 +8,30 @@ import {
   thisWeekRange,
   thisMonthRange,
   ReportKindSchema,
-  type ParticipationFilters
+  type ParticipationFilters,
+  type ParticipationRecord
 } from '@cii/shared';
 import { getSupabase } from '../services/db';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { errorResponse } from '../utils/response';
 import { logAudit } from '../services/audit';
-import {
-  isActiveMentee,
-  loadMentorDataset,
-  loadProfileNames
-} from '../services/participation';
+import { hasPermission } from '../services/permissions';
+import { isActiveMentee, loadMentorDataset, type ParticipationDataset } from '../services/participation';
 import type { Env } from '../config';
 
 const mentor = new Hono<{ Bindings: Env }>();
 
-// Every route here is read-only and limited to the signed-in faculty member's
-// currently mapped mentees. The mentor id always comes from the session token,
-// never from the request.
+// Read-only and limited to the signed-in faculty member's currently mapped
+// mentees. The mentor id always comes from the session token, never from the
+// request. Access needs mentor.dashboard.view; team event data also needs
+// mentor.team_events.view. The frontend hides nothing the server would allow.
 mentor.use('*', requireAuth, requireRole('faculty'));
+mentor.use('*', async (c, next) => {
+  if (!(await hasPermission(c.env, c.get('profile'), 'mentor.dashboard.view'))) {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have mentor dashboard access.');
+  }
+  await next();
+});
 
 const FilterQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -50,7 +55,37 @@ function toFilters(q: z.infer<typeof FilterQuerySchema>): ParticipationFilters {
   };
 }
 
-// 1. My mentees dashboard data (summary, trends, roster, records)
+async function requireTeamEvents(c: Context<{ Bindings: Env }>): Promise<Response | null> {
+  if (await hasPermission(c.env, c.get('profile'), 'mentor.team_events.view')) return null;
+  return errorResponse(c, 403, 'FORBIDDEN', 'You do not have access to team event participation.');
+}
+
+/** The only record fields a mentor sees: mentee, team, event, date and status. */
+function toMentorRecord(r: ParticipationRecord, teamName: string) {
+  return {
+    requestId: r.requestId,
+    studentId: r.studentId,
+    studentName: r.studentName,
+    registrationId: r.registrationId,
+    batch: r.batch,
+    mentorName: r.mentorName,
+    teamName,
+    eventKey: r.eventKey,
+    eventName: r.eventName,
+    eventCategory: r.eventCategory,
+    eventStartDate: r.eventStartDate,
+    eventEndDate: r.eventEndDate,
+    status: r.status,
+    bucket: r.bucket,
+    verifiedAt: r.verifiedAt
+  };
+}
+
+function teamOf(dataset: ParticipationDataset, studentId: string): string {
+  return dataset.students.get(studentId)?.team_name || '';
+}
+
+// 1. My mentees dashboard data (summary, trends, roster, records, teams)
 mentor.get('/dashboard', zValidator('query', FilterQuerySchema), async (c) => {
   const user = c.get('authUser');
   const query = c.req.valid('query');
@@ -58,6 +93,7 @@ mentor.get('/dashboard', zValidator('query', FilterQuerySchema), async (c) => {
   const filters = toFilters(query);
   const filtered = filterParticipationRecords(dataset.records, filters);
   const analytics = buildParticipationAnalytics(filtered);
+  const canTeamEvents = await hasPermission(c.env, c.get('profile'), 'mentor.team_events.view');
 
   const roster = menteeIds
     .map((id) => dataset.students.get(id)!)
@@ -67,7 +103,7 @@ mentor.get('/dashboard', zValidator('query', FilterQuerySchema), async (c) => {
       if (filters.studentId && s.id !== filters.studentId) return false;
       if (filters.search) {
         const term = filters.search.toLowerCase();
-        const hay = [s.name, s.student_id, s.dept, s.team_name, s.batch].join(' ').toLowerCase();
+        const hay = [s.name, s.student_id, s.team_name, s.batch].join(' ').toLowerCase();
         if (!hay.includes(term)) return false;
       }
       return true;
@@ -81,10 +117,7 @@ mentor.get('/dashboard', zValidator('query', FilterQuerySchema), async (c) => {
       name: s.name,
       registrationId: s.student_id || '',
       batch: s.batch,
-      dept: s.dept || '',
       teamName: s.team_name || '',
-      email: s.email || '',
-      status: s.status || '',
       participations: valid.length,
       events: new Set(valid.map((r) => r.eventKey)).size,
       pending: rows.filter((r) => r.bucket === 'pending').length,
@@ -99,6 +132,9 @@ mentor.get('/dashboard', zValidator('query', FilterQuerySchema), async (c) => {
   const allMentees = menteeIds.map((id) => dataset.students.get(id)).filter(Boolean) as Array<{
     id: string;
     batch: string;
+    team_name?: string | null;
+    name: string;
+    student_id: string | null;
   }>;
   const batchCounts: Record<string, number> = { Y23: 0, Y24: 0, Y25: 0, all: allMentees.length };
   for (const s of allMentees) batchCounts[s.batch] = (batchCounts[s.batch] || 0) + 1;
@@ -123,6 +159,50 @@ mentor.get('/dashboard', zValidator('query', FilterQuerySchema), async (c) => {
     if (r.eventCategory) categories.add(r.eventCategory);
   }
 
+  // Teams are built only from this mentor's own mentees. Other members of the
+  // same team who are mapped to other mentors are never listed here.
+  const teamMap = new Map<string, { teamName: string; members: Array<{ id: string; name: string; registrationId: string; batch: string }>; eventRows: ParticipationRecord[] }>();
+  for (const s of allMentees) {
+    const teamName = (s.team_name || '').trim() || 'No team assigned';
+    const team = teamMap.get(teamName) || { teamName, members: [], eventRows: [] };
+    team.members.push({ id: s.id, name: s.name, registrationId: s.student_id || '', batch: s.batch });
+    team.eventRows.push(...filtered.filter((r) => r.studentId === s.id && r.bucket !== 'rejected'));
+    teamMap.set(teamName, team);
+  }
+  const teams = [...teamMap.values()]
+    .sort((a, b) => a.teamName.localeCompare(b.teamName))
+    .map((team) => {
+      const byEvent = new Map<string, ParticipationRecord[]>();
+      for (const r of team.eventRows) {
+        const list = byEvent.get(r.eventKey) || [];
+        list.push(r);
+        byEvent.set(r.eventKey, list);
+      }
+      return {
+        teamName: team.teamName,
+        members: team.members,
+        participating: byEvent.size > 0,
+        // Event details are included only when the mentor may see team events.
+        events: canTeamEvents
+          ? [...byEvent.values()]
+              .map((rows) => ({
+                eventKey: rows[0].eventKey,
+                eventName: rows[0].eventName,
+                eventStartDate: rows[0].eventStartDate,
+                eventEndDate: rows[0].eventEndDate,
+                participants: rows.map((r) => ({
+                  studentId: r.studentId,
+                  studentName: r.studentName,
+                  registrationId: r.registrationId,
+                  status: r.status,
+                  bucket: r.bucket
+                }))
+              }))
+              .sort((a, b) => b.eventStartDate.localeCompare(a.eventStartDate))
+          : null
+      };
+    });
+
   const participatingMentees = new Set(validRecords.map((r) => r.studentId)).size;
   const verifiedMentees = new Set(dataset.records.filter((r) => r.bucket === 'verified').map((r) => r.studentId)).size;
 
@@ -140,148 +220,55 @@ mentor.get('/dashboard', zValidator('query', FilterQuerySchema), async (c) => {
     mentees,
     analytics: {
       byBatch: analytics.byBatch,
-      byEvent: analytics.byEvent,
+      byEvent: analytics.byEvent.map(({ venue: _venue, ...e }) => e),
       weeklyTrend: analytics.weeklyTrend,
       monthlyTrend: analytics.monthlyTrend
     },
-    records: filtered,
+    records: filtered.map((r) => toMentorRecord(r, teamOf(dataset, r.studentId))),
+    teams,
+    teamEventsVisible: canTeamEvents,
     options: {
       events: [...events.values()].sort((a, b) => b.start.localeCompare(a.start) || a.label.localeCompare(b.label)),
       categories: [...categories].sort()
     },
-    roster: allMentees.map((s) => {
-      const full = dataset.students.get(s.id)!;
-      return {
-        id: full.id,
-        name: full.name,
-        registrationId: full.student_id || '',
-        batch: full.batch,
-        dept: full.dept || '',
-        teamName: full.team_name || ''
-      };
-    })
+    roster: allMentees.map((s) => ({
+      id: s.id,
+      name: s.name,
+      registrationId: s.student_id || '',
+      batch: s.batch,
+      teamName: (s.team_name || '').trim()
+    }))
   });
 });
 
-// 2. Detailed event information for one event, only for my mentees
+// 2. Event participation for one event, only my mentees on a team I may see.
 mentor.get('/events/:eventKey', async (c) => {
+  const denied = await requireTeamEvents(c);
+  if (denied) return denied;
   const user = c.get('authUser');
   const key = c.req.param('eventKey');
-  const { dataset, menteeIds } = await loadMentorDataset(c.env, user.id);
+  const { dataset } = await loadMentorDataset(c.env, user.id);
   const records = dataset.records.filter((r) => r.eventKey === key);
   if (records.length === 0) {
     return errorResponse(c, 404, 'NOT_FOUND', 'This event is not in your mentees records.');
   }
-
-  const supabase = getSupabase(c.env);
-  const requestIds = [...new Set(records.flatMap((r) => r.requestIds))];
-
-  const { data: requestRows } = await supabase
-    .from('event_requests')
-    .select('id, student_id, event_name, event_category, start_date, end_date, venue, purpose, details, status, created_at, updated_at, completed_at, deleted_at')
-    .in('id', requestIds)
-    .is('deleted_at', null);
-
-  // Double check: only active mentees can appear.
-  const allowed = new Set(menteeIds);
-  const safeRows = (requestRows || []).filter((row) => allowed.has(row.student_id as string));
-
-  const { data: approvalRows } = await supabase
-    .from('approvals')
-    .select('request_id, approver_id, approver_key, decision, public_response, decided_at')
-    .eq('request_type', 'event')
-    .in('request_id', requestIds);
-  const approverIds = [...new Set((approvalRows || []).map((a) => a.approver_id as string))];
-  const approverNames = await loadProfileNames(c.env, approverIds);
-
-  const { data: docRows } = await supabase
-    .from('documents')
-    .select('id, request_id, owner_id, original_filename, mime, size_bytes, uploaded_at, category')
-    .eq('request_type', 'event')
-    .eq('category', 'event_proof')
-    .is('deleted_at', null)
-    .in('request_id', requestIds);
-
-  // One participant per mentee for this event. Repeat requests from the same
-  // student are merged into that one participant row (no duplicate listing).
-  const rowById = new Map(safeRows.map((row) => [row.id as string, row]));
-  const participants = records
-    .map((record) => {
-      const student = dataset.students.get(record.studentId);
-      if (!student) return null;
-      const recordRows = record.requestIds.map((id) => rowById.get(id)).filter(Boolean) as typeof safeRows;
-      if (recordRows.length === 0) return null;
-      const primaryRow =
-        rowById.get(record.requestId) || recordRows.find((row) => row.status === record.status) || recordRows[0];
-      const requestIdsForStudent = recordRows.map((row) => row.id as string);
-
-      const approvals = (approvalRows || [])
-        .filter((a) => requestIdsForStudent.includes(a.request_id as string))
-        .map((a) => {
-          const approver = approverNames.get(a.approver_id as string);
-          return {
-            approverName: approver?.display_name || approver?.name || 'Approver',
-            approverKey: a.approver_key || null,
-            decision: a.decision,
-            publicResponse: (a.public_response as string | null) || null,
-            decidedAt: a.decided_at
-          };
-        })
-        .sort((a, b) => String(a.decidedAt).localeCompare(String(b.decidedAt)));
-      const documents = (docRows || [])
-        .filter((d) => requestIdsForStudent.includes(d.request_id as string))
-        .map((d) => ({
-          id: d.id,
-          fileName: d.original_filename || 'event-proof',
-          mime: d.mime,
-          sizeBytes: d.size_bytes,
-          uploadedAt: d.uploaded_at,
-          category: d.category
-        }));
-      return {
-        requestId: primaryRow.id,
-        requestIds: requestIdsForStudent,
-        studentId: student.id,
-        studentName: student.name,
-        registrationId: student.student_id || '',
-        batch: student.batch,
-        section: '',
-        department: student.dept || '',
-        teamName: student.team_name || '',
-        eventName: primaryRow.event_name,
-        eventCategory: primaryRow.event_category || 'Uncategorized',
-        startDate: primaryRow.start_date,
-        endDate: primaryRow.end_date,
-        venue: primaryRow.venue || '',
-        purpose: primaryRow.purpose || '',
-        details: primaryRow.details || '',
-        status: record.status,
-        bucket: record.bucket,
-        submittedAt: primaryRow.created_at,
-        verifiedAt: record.verifiedAt,
-        approvals,
-        documents
-      };
-    })
-    .filter(Boolean);
-
-  const first = participants[0];
+  const participants = records.map((r) => ({
+    ...toMentorRecord(r, teamOf(dataset, r.studentId)),
+    studentId: r.studentId
+  }));
   return c.json({
     event: {
       eventKey: key,
       eventName: records[0].eventName,
       eventCategory: records[0].eventCategory,
       startDate: records[0].eventStartDate,
-      endDate: records[0].eventEndDate,
-      venue: records[0].venue
+      endDate: records[0].eventEndDate
     },
-    participants,
-    // For convenience only; each participant carries its own request details.
-    commonDetails: first ? { purpose: first.purpose, details: first.details } : null
+    participants
   });
 });
 
-// 3. One mentee's profile and participation history
+// 3. One mentee's profile and participation history (no contact or medical data)
 mentor.get('/students/:studentId', async (c) => {
   const user = c.get('authUser');
   const studentId = c.req.param('studentId');
@@ -307,40 +294,27 @@ mentor.get('/students/:studentId', async (c) => {
   if (requestIds.length) {
     const { data } = await supabase
       .from('event_requests')
-      .select('id, event_name, event_category, start_date, end_date, venue, purpose, details, status, created_at, completed_at, updated_at')
+      .select('id, event_name, event_category, start_date, end_date, status, completed_at')
       .in('id', requestIds)
       .is('deleted_at', null);
-    const { data: docs } = await supabase
-      .from('documents')
-      .select('id, request_id')
-      .in('request_id', requestIds)
-      .eq('request_type', 'event')
-      .is('deleted_at', null);
-    const counts = new Map<string, number>();
-    for (const d of docs || []) counts.set(d.request_id as string, (counts.get(d.request_id as string) || 0) + 1);
-    requests = (data || []).map((r) => ({ ...r, proof_count: counts.get(r.id as string) || 0 }));
+    requests = data || [];
   }
 
-  // Limited student fields only. No phone, no MFA fields, no medical data.
   return c.json({
     student: {
       id: student.id,
       name: student.name,
       registrationId: student.student_id || '',
       batch: student.batch,
-      section: '',
-      department: student.dept || '',
-      teamName: student.team_name || '',
-      email: student.email || '',
-      status: student.status || ''
+      teamName: student.team_name || ''
     },
     summary: analytics.summary,
-    records,
+    records: records.map((r) => toMentorRecord(r, teamOf(dataset, r.studentId))),
     requests
   });
 });
 
-// 4. Reports limited to my mentees
+// 4. Reports limited to my mentees. Department and venue are not included.
 const ReportQuerySchema = FilterQuerySchema.extend({
   kind: ReportKindSchema.default('complete')
 });
@@ -350,7 +324,10 @@ mentor.get('/report', zValidator('query', ReportQuerySchema), async (c) => {
   const q = c.req.valid('query');
   const { dataset } = await loadMentorDataset(c.env, user.id);
   const filtered = filterParticipationRecords(dataset.records, toFilters(q));
-  const rows = buildReportRows(filtered, q.kind);
+  const rows = buildReportRows(filtered, q.kind).map((row) => {
+    const { Department: _dept, Venue: _venue, ...safe } = row as Record<string, unknown>;
+    return safe;
+  });
   c.executionCtx.waitUntil(
     logAudit(c, user.id, 'MENTOR_REPORT_DOWNLOAD', 'reports', q.kind, null, { rows: rows.length, kind: q.kind })
   );

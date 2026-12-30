@@ -80,9 +80,19 @@ export const PERMISSION_KEYS = [
   'admin.accounts.manage',
   'admin.accounts.reset',
   'admin.access.manage',
-  'admin.logs.view'
+  'admin.logs.view',
+  'faculty.dashboard.view',
+  'analytics.view',
+  'analytics.batch.Y23',
+  'analytics.batch.Y24',
+  'analytics.batch.Y25',
+  'mentor.dashboard.view',
+  'mentor.team_events.view'
 ] as const;
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
+
+/** Batch keys that limit which batches a faculty member's analytics may show. */
+export const ANALYTICS_BATCH_KEYS = ['analytics.batch.Y23', 'analytics.batch.Y24', 'analytics.batch.Y25'] as const;
 
 export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'events.view.own': 'View events they created',
@@ -104,7 +114,14 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'admin.accounts.manage': 'Manage administrator accounts',
   'admin.accounts.reset': 'Reset passwords and MFA of other accounts',
   'admin.access.manage': 'Change roles and access of other accounts',
-  'admin.logs.view': 'View logs and failure reports'
+  'admin.logs.view': 'View logs and failure reports',
+  'faculty.dashboard.view': 'Open the faculty dashboard',
+  'analytics.view': 'View participation charts and analytics',
+  'analytics.batch.Y23': 'Analytics: Y23 batch data',
+  'analytics.batch.Y24': 'Analytics: Y24 batch data',
+  'analytics.batch.Y25': 'Analytics: Y25 batch data',
+  'mentor.dashboard.view': 'Open the mentor dashboard for assigned mentees (read-only)',
+  'mentor.team_events.view': 'See event participation of assigned teams (read-only)'
 };
 
 /** Only an administrator can grant or revoke these keys. */
@@ -166,6 +183,18 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Logs',
     description: 'See the audit log, detailed entries and failure reports such as import errors.',
     keys: ['admin.logs.view']
+  },
+  {
+    id: 'dashboard',
+    label: 'Faculty dashboard and analytics',
+    description: 'Dashboard access is separate from analytics. Analytics show only the batches ticked below.',
+    keys: ['faculty.dashboard.view', 'analytics.view', 'analytics.batch.Y23', 'analytics.batch.Y24', 'analytics.batch.Y25']
+  },
+  {
+    id: 'mentor',
+    label: 'Mentor access (assigned mentees and teams only)',
+    description: 'Read-only. Mentors see only students mapped to them. Never other mentors, other students, proofs or admin controls.',
+    keys: ['mentor.dashboard.view', 'mentor.team_events.view']
   }
 ];
 

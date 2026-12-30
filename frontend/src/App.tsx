@@ -63,6 +63,7 @@ const FacultyPermissions = page(() => import('./pages/admin/FacultyPermissions')
 const AdminAnalytics = page(() => import('./pages/admin/AdminAnalytics'), 'AdminAnalytics');
 const MentorMappings = page(() => import('./pages/admin/MentorMappings'), 'MentorMappings');
 const MentorDashboard = page(() => import('./pages/faculty/MentorDashboard'), 'MentorDashboard');
+const FacultyDashboard = page(() => import('./pages/faculty/FacultyDashboard'), 'FacultyDashboard');
 const NotificationsPage = page(() => import('./pages/Notifications'), 'Notifications');
 const MfaChallengePage = page(() => import('./pages/MfaChallenge'), 'MfaChallengePage');
 const PasswordSetupPage = page(() => import('./pages/onboarding/PasswordSetup'), 'PasswordSetupPage');
@@ -179,7 +180,8 @@ export default function App() {
           <Route path="/faculty/students" element={<PageWrapper><MyStudents /></PageWrapper>} />
           <Route path="/faculty/decided" element={<PageWrapper><MyDecisions /></PageWrapper>} />
           <Route path="/faculty/logs" element={<PageWrapper><MyLogs /></PageWrapper>} />
-          <Route path="/faculty/mentees" element={<PageWrapper><MentorDashboard /></PageWrapper>} />
+          <Route path="/faculty/dashboard" element={<PageWrapper><PermissionGuard anyOf={['faculty.dashboard.view']}><FacultyDashboard /></PermissionGuard></PageWrapper>} />
+          <Route path="/faculty/mentees" element={<PageWrapper><PermissionGuard anyOf={['mentor.dashboard.view']}><MentorDashboard /></PermissionGuard></PageWrapper>} />
         </Route>
 
         {/* Faculty with permissions and Admins: event management + permissions */}
