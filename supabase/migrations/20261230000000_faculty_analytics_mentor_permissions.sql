@@ -22,7 +22,7 @@ ALTER TABLE public.faculty_permissions
 -- Existing mentors (faculty with an active primary mapping) keep their mentee
 -- dashboard and team view. Idempotent: skips keys already actively granted.
 INSERT INTO public.faculty_permissions (faculty_user_id, permission_key, granted_by)
-SELECT DISTINCT mm.mentor_id, k.key, NULL
+SELECT DISTINCT mm.mentor_id, k.key, NULL::uuid
 FROM public.mentor_mappings mm
 JOIN public.profiles p ON p.id = mm.mentor_id AND p.role = 'faculty'
 CROSS JOIN (VALUES ('mentor.dashboard.view'), ('mentor.team_events.view')) AS k(key)
