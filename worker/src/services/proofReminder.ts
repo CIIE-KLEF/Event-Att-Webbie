@@ -242,7 +242,7 @@ async function deliver(
   student: Student,
   studentId: string
 ): Promise<{ ok: true; ref: string } | { ok: false; retryable: boolean; error: string }> {
-  const appUrl = env.APP_URL || 'https://hti-portal.pages.dev';
+  const appUrl = env.APP_URL || 'https://hti.ccwu.cc';
   if (channel === 'in_app') {
     const { error } = await getSupabase(env).from('notifications').insert({
       user_id: studentId,

@@ -4,6 +4,6 @@
   "version": "1.0.0",
   "description": "Fills the first applicant's details on a form from your CIIE portal profile. Only runs when you click it. Never submits.",
   "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["https://hti-portal.pages.dev/*"],
+  "host_permissions": ["https://hti.ccwu.cc/*"],
   "action": { "default_popup": "popup.html", "default_title": "CIIE Autofill" }
 }
