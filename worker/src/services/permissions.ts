@@ -1,4 +1,5 @@
 import { PERMISSION_KEYS, type PermissionKey, type Profile } from '@cii/shared';
+import { ELIGIBLE_BATCHES, batchesFromPermissionKeys, isPrimaryAdmin } from '@cii/shared';
 import { getSupabase } from './db';
 import type { Env } from '../config';
 
@@ -32,4 +33,27 @@ export async function hasPermission(
   if (profile.role !== 'faculty') return false;
   const granted = await getGrantedPermissions(env, profile.id);
   return granted.includes(key);
+}
+
+export interface AnalyticsScope {
+  allowed: boolean;
+  primary: boolean;
+  batches: import('@cii/shared').EligibleBatch[];
+}
+
+/**
+ * Which analytics a viewer may see. The primary administrator sees every batch.
+ * Faculty need both the dashboard and analytics keys, and see only batches with
+ * an analytics.batch.* key. Any other account sees nothing.
+ */
+export async function getAnalyticsScope(env: Env, profile: Pick<Profile, 'id' | 'role'>): Promise<AnalyticsScope> {
+  const denied: AnalyticsScope = { allowed: false, primary: false, batches: [] };
+  if (isPrimaryAdmin(profile)) {
+    return { allowed: true, primary: true, batches: [...ELIGIBLE_BATCHES] };
+  }
+  if (profile.role !== 'faculty') return denied;
+  const granted = await getGrantedPermissions(env, profile.id);
+  if (!granted.includes('faculty.dashboard.view') || !granted.includes('analytics.view')) return denied;
+  const batches = batchesFromPermissionKeys(granted);
+  return { allowed: batches.length > 0, primary: false, batches };
 }

@@ -687,3 +687,70 @@ export function buildAnalyticsOptions(records: ParticipationRecord[], mentors: A
 }
 
 export type { UserRole };
+
+// ---------------------------------------------------------------------------
+// Dashboard chart data (pure, so the Worker and tests share one rule set)
+// ---------------------------------------------------------------------------
+
+/** Maps granted analytics batch keys (analytics.batch.Y23 ...) to batches. Unknown keys are ignored. */
+export function batchesFromPermissionKeys(keys: readonly string[]): EligibleBatch[] {
+  return ELIGIBLE_BATCHES.filter((b) => keys.includes(`analytics.batch.${b}`));
+}
+
+/** Limit records to the batches a viewer may see. Empty allowance returns nothing. */
+export function scopeRecordsToBatches(records: ParticipationRecord[], allowed: readonly EligibleBatch[]): ParticipationRecord[] {
+  const set = new Set<string>(allowed);
+  return records.filter((r) => set.has(r.batch));
+}
+
+export interface BatchTrendPoint {
+  key: string;
+  label: string;
+  Y23: number;
+  Y24: number;
+  Y25: number;
+}
+
+/** Valid participations per batch per IST week or month (rejected requests are not counted). */
+export function buildBatchTrend(records: ParticipationRecord[], granularity: 'week' | 'month'): BatchTrendPoint[] {
+  const map = new Map<string, BatchTrendPoint>();
+  for (const r of records) {
+    if (r.bucket === 'rejected' || !r.eventStartDate) continue;
+    const key = granularity === 'week' ? weekStart(r.eventStartDate) : monthKey(r.eventStartDate);
+    let point = map.get(key);
+    if (!point) {
+      point = {
+        key,
+        label: granularity === 'week' ? weekLabel(key) : monthLabel(key),
+        Y23: 0,
+        Y24: 0,
+        Y25: 0
+      };
+      map.set(key, point);
+    }
+    point[r.batch] += 1;
+  }
+  return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/** How often each student takes part: students grouped by distinct valid events attended. */
+export function buildFrequency(records: ParticipationRecord[]): Array<{ label: string; students: number }> {
+  const perStudent = new Map<string, Set<string>>();
+  for (const r of records) {
+    if (r.bucket === 'rejected') continue;
+    const set = perStudent.get(r.studentId) || new Set<string>();
+    set.add(r.eventKey);
+    perStudent.set(r.studentId, set);
+  }
+  const buckets = [
+    { label: '1 event', students: 0 },
+    { label: '2 events', students: 0 },
+    { label: '3 events', students: 0 },
+    { label: '4+ events', students: 0 }
+  ];
+  for (const set of perStudent.values()) {
+    const n = set.size;
+    buckets[Math.min(n, 4) - 1].students += 1;
+  }
+  return buckets;
+}

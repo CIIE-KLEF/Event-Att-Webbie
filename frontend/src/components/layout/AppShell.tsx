@@ -27,7 +27,8 @@ const navLinks: NavItem[] = [
   { to: '/profile', label: 'My profile', short: 'Profile', roles: ['student'] },
 
   // Faculty
-  { to: '/faculty/mentees', label: 'Dashboard', short: 'Dashboard', roles: ['faculty'] },
+  { to: '/faculty/dashboard', label: 'Dashboard', short: 'Dashboard', roles: ['faculty'], anyPermission: ['faculty.dashboard.view'] },
+  { to: '/faculty/mentees', label: 'My mentees', short: 'Mentees', roles: ['faculty'], anyPermission: ['mentor.dashboard.view'] },
   { to: '/faculty/students', label: 'My students', short: 'Students', roles: ['faculty'] },
   { to: '/faculty/queue', label: 'Requests', short: 'Requests', roles: ['faculty'], anyPermission: ['events.review'] },
   { to: '/faculty/decided', label: 'My decisions', short: 'Decisions', roles: ['faculty'], anyPermission: ['events.review'] },

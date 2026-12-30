@@ -17,6 +17,7 @@ import publicEvents from './routes/publicEvents';
 import notificationsRoutes from './routes/notifications';
 import mentorRoutes from './routes/mentor';
 import mentorAdminRoutes from './routes/mentorAdmin';
+import analyticsRoutes from './routes/analytics';
 import { requireAuth, requireOnboarding } from './middleware/auth';
 import { getSupabase } from './services/db';
 import { sendProofReminders } from './services/proofReminder';
@@ -73,6 +74,7 @@ protectedRoutes.route('/permissions', permissionsRoutes);
 protectedRoutes.route('/notifications', notificationsRoutes);
 protectedRoutes.route('/mentor', mentorRoutes);
 protectedRoutes.route('/admin/mentor', mentorAdminRoutes);
+protectedRoutes.route('/analytics', analyticsRoutes);
 
 app.route('/api', protectedRoutes);
 

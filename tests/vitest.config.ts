@@ -4,7 +4,8 @@ import path from 'path';
 export default defineConfig({
   resolve: {
     alias: {
-      '@shared': path.resolve(__dirname, '../shared/src')
+      '@shared': path.resolve(__dirname, '../shared/src'),
+      '@cii/shared': path.resolve(__dirname, '../shared/src')
     }
   },
   test: {

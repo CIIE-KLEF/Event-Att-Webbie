@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
-import { request, ApiRequestError, downloadDocument } from '../../lib/api';
+import { request, ApiRequestError } from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
-import { Badge } from '../../components/ui/badge';
 import { SkeletonList } from '../../components/common/Skeleton';
 import {
   BucketBadge,
@@ -77,7 +75,6 @@ interface EventDetailResponse {
     eventCategory: string;
     startDate: string;
     endDate: string;
-    venue: string;
   };
   participants: Array<{
     requestId: string;
@@ -85,35 +82,15 @@ interface EventDetailResponse {
     studentName: string;
     registrationId: string;
     batch: string;
-    section: string;
-    department: string;
+    mentorName: string;
     teamName: string;
     eventName: string;
     eventCategory: string;
-    startDate: string;
-    endDate: string;
-    venue: string;
-    purpose: string;
-    details: string;
+    eventStartDate: string;
+    eventEndDate: string;
     status: string;
     bucket: 'pending' | 'approved' | 'verified' | 'rejected';
-    submittedAt: string;
     verifiedAt: string | null;
-    approvals: Array<{
-      approverName: string;
-      approverKey: string | null;
-      decision: string;
-      publicResponse: string | null;
-      decidedAt: string;
-    }>;
-    documents: Array<{
-      id: string;
-      fileName: string;
-      mime: string;
-      sizeBytes: number;
-      uploadedAt: string;
-      category: string;
-    }>;
   }>;
 }
 
@@ -170,7 +147,6 @@ export function MentorDashboard() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [overlay, setOverlay] = useState<OverlayState>(null);
-  const [downloading, setDownloading] = useState<string | null>(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -227,17 +203,6 @@ export function MentorDashboard() {
   const openRecords = (title: string, subtitle: string, rows: ParticipationRecord[]) => {
     setOverlay({ type: 'records', title, subtitle, records: rows });
   };
-
-  async function handleDownload(docId: string) {
-    setDownloading(docId);
-    try {
-      await downloadDocument(docId);
-    } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : 'Could not download the document.');
-    } finally {
-      setDownloading(null);
-    }
-  }
 
   const summary = data?.summary;
   const byEvent = data?.analytics.byEvent || [];
@@ -526,7 +491,6 @@ export function MentorDashboard() {
                           <td className="px-3 py-2 font-medium">{s.name}</td>
                           <td className="px-3 py-2">{s.registrationId || '—'}</td>
                           <td className="px-3 py-2">{s.batch}</td>
-                          <td className="px-3 py-2">{s.dept || '—'}</td>
                           <td className="px-3 py-2">{s.participations}</td>
                           <td className="px-3 py-2">{s.pending}</td>
                           <td className="px-3 py-2">{s.approved}</td>
@@ -565,8 +529,7 @@ export function MentorDashboard() {
                   {eventQuery.data.event.eventCategory} · {eventQuery.data.event.startDate}
                   {eventQuery.data.event.endDate !== eventQuery.data.event.startDate ? ` – ${eventQuery.data.event.endDate}` : ''} ·{' '}
                   {durationDays(eventQuery.data.event.startDate, eventQuery.data.event.endDate)}{' '}
-                  {durationDays(eventQuery.data.event.startDate, eventQuery.data.event.endDate) === 1 ? 'day' : 'days'} ·{' '}
-                  {eventQuery.data.event.venue || 'Venue not recorded'}
+                  {durationDays(eventQuery.data.event.startDate, eventQuery.data.event.endDate) === 1 ? 'day' : 'days'} 
                 </p>
               </div>
               {eventQuery.data.participants.map((p) => (
@@ -575,71 +538,18 @@ export function MentorDashboard() {
                     <div>
                       <p className="text-[14px] font-semibold">{p.studentName}</p>
                       <p className="text-[12px] text-muted-foreground">
-                        Reg ID {p.registrationId || '—'} · Batch {p.batch} · Section {p.section || '—'} · {p.department || 'Department not set'}
+                        Reg ID {p.registrationId || '—'} · Batch {p.batch}
                         {p.teamName ? ` · Team ${p.teamName}` : ''}
                       </p>
                     </div>
                     <BucketBadge bucket={p.bucket} />
                   </div>
-
                   <dl className="grid gap-x-4 gap-y-1.5 text-[12.5px] sm:grid-cols-2">
                     <Row label="Event" value={p.eventName} />
                     <Row label="Category" value={p.eventCategory} />
-                    <Row label="Dates" value={`${p.startDate}${p.endDate !== p.startDate ? ` – ${p.endDate}` : ''}`} />
-                    <Row label="Duration" value={`${durationDays(p.startDate, p.endDate)} ${durationDays(p.startDate, p.endDate) === 1 ? 'day' : 'days'}`} />
-                    <Row label="Venue / organising institution" value={p.venue || '—'} />
-                    <Row label="Internal or external" value="Not recorded" />
-                    <Row label="Purpose" value={p.purpose || '—'} />
-                    <Row label="Submitted on" value={new Date(p.submittedAt).toLocaleString('en-IN')} />
+                    <Row label="Dates" value={`${p.eventStartDate}${p.eventEndDate !== p.eventStartDate ? ` – ${p.eventEndDate}` : ''}`} />
                     <Row label="Verification status" value={p.bucket === 'verified' ? `Verified${p.verifiedAt ? ` on ${String(p.verifiedAt).slice(0, 10)}` : ''}` : 'Not verified as attended'} />
                   </dl>
-                  {p.details && (
-                    <div className="text-[12.5px]">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Event details</p>
-                      <p className="mt-0.5 whitespace-pre-wrap">{p.details}</p>
-                    </div>
-                  )}
-
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Approval timeline</p>
-                    {p.approvals.length === 0 ? (
-                      <p className="mt-1 text-[12px] text-muted-foreground">No approvals recorded yet.</p>
-                    ) : (
-                      <ul className="mt-1 space-y-1 text-[12.5px]">
-                        {p.approvals.map((a, idx) => (
-                          <li key={`${p.requestId}-${idx}`} className="flex flex-wrap items-center gap-2">
-                            <Badge variant={a.decision === 'approved' ? 'success' : 'destructive'}>{a.decision}</Badge>
-                            <span className="font-medium">{a.approverName}</span>
-                            <span className="text-muted-foreground">{new Date(a.decidedAt).toLocaleString('en-IN')}</span>
-                            {a.publicResponse && <span className="w-full text-[12px] text-muted-foreground">Note: {a.publicResponse}</span>}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Participation proof and certificates</p>
-                    {p.documents.length === 0 ? (
-                      <p className="mt-1 text-[12px] text-muted-foreground">No proof uploaded yet.</p>
-                    ) : (
-                      <ul className="mt-1 space-y-1 text-[12.5px]">
-                        {p.documents.map((doc) => (
-                          <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2 border border-line px-2 py-1.5">
-                            <span>
-                              {doc.fileName}
-                              <span className="ml-2 text-[11px] text-muted-foreground">
-                                {String(doc.uploadedAt).slice(0, 10)} · {(doc.sizeBytes / 1024).toFixed(0)} KB
-                              </span>
-                            </span>
-                            <Button size="sm" variant="outline" disabled={downloading === doc.id} onClick={() => handleDownload(doc.id)}>
-                              {downloading === doc.id ? 'Downloading…' : 'Download'}
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
                 </div>
               ))}
             </div>
@@ -661,11 +571,7 @@ export function MentorDashboard() {
                 <Row label="Name" value={studentQuery.data.student.name} />
                 <Row label="Registration ID" value={studentQuery.data.student.registrationId || '—'} />
                 <Row label="Batch" value={studentQuery.data.student.batch} />
-                <Row label="Section" value={studentQuery.data.student.section || '—'} />
-                <Row label="Department" value={studentQuery.data.student.department || '—'} />
                 <Row label="Team" value={studentQuery.data.student.teamName || '—'} />
-                <Row label="Email" value={studentQuery.data.student.email || '—'} />
-                <Row label="Status" value={studentQuery.data.student.status || '—'} />
               </dl>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <StatCard label="Participations" value={studentQuery.data.summary.totalParticipations} />
