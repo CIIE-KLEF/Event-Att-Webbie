@@ -6,6 +6,11 @@ export interface Env {
   // Notifications
   RESEND_API_KEY?: string;
   FEATURE_EMAIL_NOTIFICATIONS?: string;
+  // Proof reminders: days after the event ends, e.g. "1,3,7". Default 1,3,7.
+  PROOF_REMINDER_OFFSETS?: string;
+  // SMS stays off until a provider is approved. The cap is sends per daily run.
+  SMS_DAILY_CAP?: string;
+  SMS_TEMPLATE_ID?: string;
 
   // Malware scanner
   FEATURE_MALWARE_SCANNER?: string;

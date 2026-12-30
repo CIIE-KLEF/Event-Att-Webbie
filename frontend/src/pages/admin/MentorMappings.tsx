@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { request, ApiRequestError } from '../../lib/api';
@@ -10,6 +10,7 @@ import { Badge } from '../../components/ui/badge';
 import { SkeletonList } from '../../components/common/Skeleton';
 import { Overlay, Pagination, Select, StatCard } from '../../components/mentor/MentorBits';
 import { ELIGIBLE_BATCHES } from '@shared/mentor';
+import { MentorImportWizard } from '../../components/mentor/MentorImportWizard';
 
 interface MappingStudent {
   id: string;
@@ -54,24 +55,6 @@ interface MappingsResponse {
   history: MappingHistoryRow[];
 }
 
-interface ImportRow {
-  row: number;
-  studentId: string;
-  mentorEmail: string;
-  mentorEmpId?: string;
-}
-
-interface ImportPreview {
-  fileName: string;
-  rows: ImportRow[];
-  invalid: Array<{ row: number; message: string }>;
-}
-
-const normHeader = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
-const REG_HEADERS = ['studentid', 'registrationid', 'regid', 'registrationnumber', 'studentregistrationid', 'studentregid', 'rollnumber', 'rollno'];
-const MENTOR_EMAIL_HEADERS = ['mentoremail', 'mentor', 'mentoremailaddress', 'mentoremailid', 'facultyemail', 'mentorid'];
-const MENTOR_EMP_HEADERS = ['mentorempid', 'mentoremployeeid', 'employeeid', 'empid'];
-
 export function MentorMappings() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
@@ -83,15 +66,7 @@ export function MentorMappings() {
   const [assignMentor, setAssignMentor] = useState('');
   const [reassignStudent, setReassignStudent] = useState<MappingStudent | null>(null);
   const [reassignMentor, setReassignMentor] = useState('');
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [importResult, setImportResult] = useState<{
-    assigned: number;
-    reassigned: number;
-    skipped: number;
-    errors: Array<{ studentId: string; message: string }>;
-    rejectedRows: Array<{ row: number; studentId: string; message: string }>;
-  } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const PAGE_SIZE = 15;
 
   const { data, isLoading, isError, error, refetch } = useQuery({
@@ -160,51 +135,6 @@ export function MentorMappings() {
     }
   });
 
-  const importMutation = useMutation({
-    mutationFn: async (rows: ImportRow[]) => {
-      const totals = {
-        assigned: 0,
-        reassigned: 0,
-        skipped: 0,
-        errors: [] as Array<{ studentId: string; message: string }>,
-        rejectedRows: [] as Array<{ row: number; studentId: string; message: string }>
-      };
-      for (let i = 0; i < rows.length; i += 100) {
-        const chunk = rows.slice(i, i + 100);
-        const res = await request<{
-          assigned: number;
-          reassigned: number;
-          skipped: number;
-          errors: Array<{ studentId: string; message: string }>;
-          rejectedRows: Array<{ row: number; studentId: string; message: string }>;
-        }>('/api/admin/mentor/mappings/import', {
-          method: 'POST',
-          body: JSON.stringify({ rows: chunk.map(({ studentId, mentorEmail, mentorEmpId }) => ({ studentId, mentorEmail, mentorEmpId })) })
-        });
-        totals.assigned += res.assigned;
-        totals.reassigned += res.reassigned;
-        totals.skipped += res.skipped;
-        totals.errors.push(...res.errors);
-        totals.rejectedRows.push(...res.rejectedRows.map((r) => ({ ...r, row: r.row + i })));
-      }
-      return totals;
-    },
-    onSuccess: (res) => {
-      setImportResult(res);
-      setPreview(null);
-      if (res.assigned + res.reassigned > 0) {
-        toast.success(`${res.assigned} assigned, ${res.reassigned} reassigned.`);
-      }
-      if (res.rejectedRows.length + res.errors.length > 0) {
-        toast.error(`${res.rejectedRows.length + res.errors.length} rows had a problem. See the import results.`);
-      }
-      invalidate();
-    },
-    onError: (err: unknown) => {
-      toast.error(err instanceof ApiRequestError ? err.message : 'The import failed.');
-    }
-  });
-
   const [exportBusy, setExportBusy] = useState<'excel' | 'csv' | null>(null);
   async function exportMappings(format: 'excel' | 'csv') {
     setExportBusy(format);
@@ -223,72 +153,6 @@ export function MentorMappings() {
     } finally {
       setExportBusy(null);
     }
-  }
-
-  async function onPickFile(file: File) {
-    try {
-      const XLSX = await import('xlsx');
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
-      if (rawRows.length === 0) {
-        toast.error('The file has no data rows.');
-        return;
-      }
-      const headerMap = new Map<string, string>();
-      for (const key of Object.keys(rawRows[0])) headerMap.set(normHeader(key), key);
-      const findCol = (candidates: string[]) => {
-        for (const c of candidates) {
-          const key = headerMap.get(c);
-          if (key) return key;
-        }
-        return null;
-      };
-      const regCol = findCol(REG_HEADERS);
-      const emailCol = findCol(MENTOR_EMAIL_HEADERS);
-      const empCol = findCol(MENTOR_EMP_HEADERS);
-      if (!regCol || !emailCol) {
-        toast.error('The file needs a column for student registration ID and a column for mentor email.');
-        return;
-      }
-      const rows: ImportRow[] = [];
-      const invalid: Array<{ row: number; message: string }> = [];
-      rawRows.forEach((raw, index) => {
-        const row = index + 2; // header is row 1
-        const studentId = String(raw[regCol] ?? '').trim();
-        const mentorEmail = String(raw[emailCol] ?? '').trim().toLowerCase();
-        const mentorEmpId = empCol ? String(raw[empCol] ?? '').trim() : '';
-        if (!studentId) {
-          invalid.push({ row, message: 'Student registration ID is missing.' });
-          return;
-        }
-        if (!mentorEmail && !mentorEmpId) {
-          invalid.push({ row, message: `Mentor email is missing for ${studentId}.` });
-          return;
-        }
-        if (mentorEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mentorEmail)) {
-          invalid.push({ row, message: `Mentor email is not valid for ${studentId}.` });
-          return;
-        }
-        rows.push({ row, studentId, mentorEmail, mentorEmpId: mentorEmpId || undefined });
-      });
-      if (rows.length === 0) {
-        toast.error('No valid rows were found in the file.');
-        return;
-      }
-      setImportResult(null);
-      setPreview({ fileName: file.name, rows, invalid });
-    } catch {
-      toast.error('Could not read the file. Use a CSV or Excel file.');
-    } finally {
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  }
-
-  function downloadTemplate() {
-    downloadCsv('mentor_mapping_template.csv', [
-      { 'Student Registration ID': '2300032994', 'Mentor Email': 'mentor@kluniversity.in' }
-    ]);
   }
 
   function toggleSelected(id: string) {
@@ -547,102 +411,27 @@ export function MentorMappings() {
             <CardHeader>
               <CardTitle>Bulk import and export</CardTitle>
               <CardDescription>
-                Import a CSV or Excel file with columns for student registration ID and mentor email. Existing mappings are
-                updated (reassigned) and never duplicated. Use the export to keep a backup.
+                Import an Excel or CSV file of student registration IDs and mentors. You preview every change before it is applied, and each import can be rolled back.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".csv,.xlsx,.xls"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) onPickFile(file);
-                  }}
-                />
-                <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-                  Choose CSV or Excel file
+                <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>Import mentor mappings</Button>
+                <Button variant="outline" size="sm" disabled={exportBusy !== null} onClick={() => exportMappings("excel")}>
+                  {exportBusy === "excel" ? "Preparing…" : "Export mappings (Excel)"}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={downloadTemplate}>Download CSV template</Button>
-                <Button variant="outline" size="sm" disabled={exportBusy !== null} onClick={() => exportMappings('excel')}>
-                  {exportBusy === 'excel' ? 'Preparing…' : 'Export mappings (Excel)'}
-                </Button>
-                <Button variant="outline" size="sm" disabled={exportBusy !== null} onClick={() => exportMappings('csv')}>
-                  {exportBusy === 'csv' ? 'Preparing…' : 'Export mappings (CSV)'}
+                <Button variant="outline" size="sm" disabled={exportBusy !== null} onClick={() => exportMappings("csv")}>
+                  {exportBusy === "csv" ? "Preparing…" : "Export mappings (CSV)"}
                 </Button>
               </div>
-
-              {preview && (
-                <div className="space-y-2 border border-line p-3">
-                  <p className="text-[13px] font-semibold">
-                    {preview.fileName}: {preview.rows.length} valid {preview.rows.length === 1 ? 'row' : 'rows'}
-                    {preview.invalid.length > 0 ? `, ${preview.invalid.length} invalid rows will be skipped` : ''}
-                  </p>
-                  <div className="max-h-48 overflow-y-auto border border-line">
-                    <table className="w-full text-left text-[12px]">
-                      <thead className="bg-muted/50 text-[11px] text-muted-foreground">
-                        <tr>
-                          <th className="px-2 py-1.5">Row</th>
-                          <th className="px-2 py-1.5">Student registration ID</th>
-                          <th className="px-2 py-1.5">Mentor email</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line">
-                        {preview.rows.slice(0, 50).map((r) => (
-                          <tr key={`${r.row}-${r.studentId}`}>
-                            <td className="px-2 py-1.5">{r.row}</td>
-                            <td className="px-2 py-1.5">{r.studentId}</td>
-                            <td className="px-2 py-1.5">{r.mentorEmail || r.mentorEmpId}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {preview.invalid.length > 0 && (
-                    <ul className="max-h-28 overflow-y-auto text-[11.5px] text-danger">
-                      {preview.invalid.slice(0, 30).map((i) => (
-                        <li key={i.row}>Row {i.row}: {i.message}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      disabled={importMutation.isPending}
-                      onClick={() => importMutation.mutate(preview.rows)}
-                    >
-                      {importMutation.isPending ? 'Importing…' : `Import ${preview.rows.length} rows`}
-                    </Button>
-                    <Button size="sm" variant="ghost" disabled={importMutation.isPending} onClick={() => setPreview(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {importResult && (
-                <div className="space-y-1 border border-line p-3 text-[12.5px]">
-                  <p className="font-semibold">
-                    Import result: {importResult.assigned} assigned, {importResult.reassigned} reassigned, {importResult.skipped} unchanged.
-                  </p>
-                  {(importResult.rejectedRows.length > 0 || importResult.errors.length > 0) && (
-                    <ul className="max-h-40 overflow-y-auto text-[11.5px] text-danger">
-                      {importResult.rejectedRows.map((r) => (
-                        <li key={`r-${r.row}-${r.studentId}`}>Row {r.row} ({r.studentId}): {r.message}</li>
-                      ))}
-                      {importResult.errors.map((r, idx) => (
-                        <li key={`e-${idx}-${r.studentId}`}>{r.studentId}: {r.message}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <Button size="sm" variant="ghost" onClick={() => setImportResult(null)}>Dismiss</Button>
-                </div>
-              )}
             </CardContent>
           </Card>
+
+          {importOpen && (
+            <Overlay title="Import mentor mappings" subtitle="Excel or CSV. Nothing changes until you confirm." onClose={() => setImportOpen(false)}>
+              <MentorImportWizard onApplied={invalidate} />
+            </Overlay>
+          )}
 
           <Card>
             <CardHeader>

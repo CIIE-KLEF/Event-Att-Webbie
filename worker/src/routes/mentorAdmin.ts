@@ -24,6 +24,7 @@ import {
   loadParticipationDataset,
   loadProfileNames
 } from '../services/participation';
+import mentorImport from './mentorImport';
 import type { Env } from '../config';
 
 const mentorAdmin = new Hono<{ Bindings: Env }>();
@@ -217,58 +218,62 @@ async function assignStudentsToMentor(
   outcomes: AssignOutcome,
   source: string
 ): Promise<void> {
+  // One eligibility load, one mapping load and one transactional write for the whole
+  // batch. The earlier per-student loop made several queries per student, which
+  // timed out on large imports.
   const env: Env = c.env;
   const supabase = getSupabase(env);
   const eligible = new Map((await loadEligibleStudents(env)).map((s) => [s.id, s]));
-  const now = new Date().toISOString();
+  const active = new Map((await loadActiveMappings(env)).map((m) => [m.student_id, m]));
 
-  for (const studentId of studentIds) {
+  const ends: Array<Record<string, unknown>> = [];
+  const inserts: Array<Record<string, unknown>> = [];
+  let assigned = 0;
+  let reassigned = 0;
+  let skipped = 0;
+  for (const studentId of [...new Set(studentIds)]) {
     const student = eligible.get(studentId);
     if (!student) {
       outcomes.errors.push({ studentId, message: 'Student is not an eligible Y23/Y24/Y25 student.' });
       continue;
     }
-    const { data: current } = await supabase
-      .from('mentor_mappings')
-      .select('id, mentor_id, active')
-      .eq('student_id', studentId)
-      .eq('active', true)
-      .eq('is_primary', true)
-      .maybeSingle();
-
+    const current = active.get(studentId);
     if (current && current.mentor_id === mentorId) {
-      outcomes.skipped += 1;
+      skipped += 1;
       continue;
     }
-
-    // Reassignment: close the old mapping first, then create the new one.
     if (current) {
-      const { error: endErr } = await supabase
-        .from('mentor_mappings')
-        .update({ active: false, unassigned_at: now, unassigned_by: adminId, note: `Reassigned to ${mentorId}` })
-        .eq('id', current.id);
-      if (endErr) {
-        outcomes.errors.push({ studentId, studentName: student.name, message: `Could not close the old mapping: ${endErr.message}` });
-        continue;
-      }
+      ends.push({ mapping_id: current.id, student_id: studentId, mentor_id: current.mentor_id, action: 'reassigned' });
+      inserts.push({ student_id: studentId, mentor_id: mentorId, action: 'reassigned', old_mapping_id: current.id, old_mentor_id: current.mentor_id });
+      reassigned += 1;
+    } else {
+      inserts.push({ student_id: studentId, mentor_id: mentorId, action: 'created', old_mapping_id: '', old_mentor_id: '' });
+      assigned += 1;
     }
-
-    const { error: insertErr } = await supabase.from('mentor_mappings').insert({
-      student_id: studentId,
-      mentor_id: mentorId,
-      is_primary: true,
-      active: true,
-      assigned_by: adminId,
-      assigned_at: now,
-      note: current ? `Reassigned to ${mentorId} (${source})` : `Assigned (${source})`
-    });
-    if (insertErr) {
-      outcomes.errors.push({ studentId, studentName: student.name, message: insertErr.message });
-      continue;
-    }
-    if (current) outcomes.reassigned += 1;
-    else outcomes.assigned += 1;
   }
+  if (inserts.length === 0) {
+    outcomes.skipped += skipped;
+    return;
+  }
+
+  const { data: run, error: runErr } = await supabase
+    .from('mentor_import_runs')
+    .insert({ created_by: adminId, file_name: source === 'import' ? 'Bulk import (legacy)' : 'Manual assignment', mode: 'update', summary: { source, assigned, reassigned, skipped } })
+    .select('id')
+    .single();
+  if (runErr || !run) {
+    outcomes.errors.push({ studentId: '', message: 'Could not start the assignment. Nothing was changed.' });
+    return;
+  }
+  const { error } = await supabase.rpc('apply_mentor_import', { p_run_id: run.id, p_actor: adminId, p_ends: ends, p_inserts: inserts, p_pending: [] });
+  if (error) {
+    await supabase.from('mentor_import_runs').delete().eq('id', run.id);
+    outcomes.errors.push({ studentId: '', message: error.message || 'Assignment failed. Nothing was changed.' });
+    return;
+  }
+  outcomes.assigned += assigned;
+  outcomes.reassigned += reassigned;
+  outcomes.skipped += skipped;
 }
 
 async function assertValidMentor(env: Env, mentorId: string): Promise<{ ok: boolean; name?: string; message?: string }> {
@@ -431,5 +436,8 @@ mentorAdmin.get('/mappings/export', async (c) => {
     });
   return c.json({ rows });
 });
+
+// Excel/CSV import: preview, apply, history and rollback (same primary-admin guard).
+mentorAdmin.route('/mappings/import', mentorImport);
 
 export default mentorAdmin;

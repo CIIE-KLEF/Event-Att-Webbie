@@ -33,6 +33,17 @@ app.use('*', (c, next) => corsMiddleware(
 )(c, next));
 app.use(secureHeaders());
 
+// Request timing: one JSON log line per request, correlated by X-Request-Id.
+app.use('*', async (c, next) => {
+  const start = Date.now();
+  const rid = c.req.header('X-Request-Id') || crypto.randomUUID();
+  c.header('X-Request-Id', rid);
+  await next();
+  const ms = Date.now() - start;
+  c.header('Server-Timing', `app;dur=${ms}`);
+  console.log(JSON.stringify({ evt: 'req', rid, m: c.req.method, p: new URL(c.req.url).pathname, s: c.res.status, ms }));
+});
+
 app.get('/api/health', async (c) => {
   const supabase = getSupabase(c.env);
   const { error } = await supabase.from('profiles').select('id').limit(1);
@@ -92,6 +103,10 @@ export default {
   },
   // Daily cron (see [triggers] in wrangler.toml).
   scheduled: (_event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
-    ctx.waitUntil(sendProofReminders(env).then((r) => console.log(`[proof-reminder] sent ${r.sent}, skipped ${r.skipped}`)));
+    ctx.waitUntil(
+      sendProofReminders(env)
+        .then((r) => console.log(`[proof-reminder] ${JSON.stringify(r)}`))
+        .catch((err: unknown) => console.error(`[proof-reminder] run failed: ${err instanceof Error ? err.message : String(err)}`))
+    );
   }
 };
