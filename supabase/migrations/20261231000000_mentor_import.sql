@@ -199,3 +199,7 @@ REVOKE ALL ON FUNCTION public.apply_mentor_import(UUID, UUID, JSONB, JSONB, JSON
 REVOKE ALL ON FUNCTION public.rollback_mentor_import(UUID, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.apply_mentor_import(UUID, UUID, JSONB, JSONB, JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rollback_mentor_import(UUID, UUID) TO service_role;
+
+-- Hardening (pre-existing advisor warning): fixed search_path for functions this feature relies on.
+ALTER FUNCTION public.is_eligible_batch(text, text) SET search_path = public, pg_temp;
+ALTER FUNCTION public.validate_mentor_mapping() SET search_path = public, pg_temp;
