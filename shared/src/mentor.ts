@@ -148,6 +148,8 @@ export interface ParticipationRecord {
   registrationId: string;
   batch: EligibleBatch;
   dept: string;
+  /** Team from the event request, else the student profile. Null when unknown. */
+  teamName?: string | null;
   mentorId: string | null;
   mentorName: string;
   eventKey: string;
@@ -181,6 +183,7 @@ export interface StudentRef {
   year: string | null;
   dept: string | null;
   status?: string | null;
+  team_name?: string | null;
 }
 
 export interface MentorMappingRef {
@@ -198,6 +201,7 @@ export interface RawRequestRef {
   end_date: string;
   venue: string | null;
   purpose: string | null;
+  team_name?: string | null;
   status: RequestStatus;
   created_at: string;
   updated_at?: string | null;
@@ -232,6 +236,7 @@ export function buildParticipationRecords(
       registrationId: student.student_id || '',
       batch,
       dept: student.dept || '',
+      teamName: (req.team_name || student.team_name || '').trim() || null,
       mentorId: mentor?.id || null,
       mentorName: mentor?.name || 'Unassigned',
       eventKey: key,
@@ -753,4 +758,91 @@ export function buildFrequency(records: ParticipationRecord[]): Array<{ label: s
     buckets[Math.min(n, 4) - 1].students += 1;
   }
   return buckets;
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard v2 builders. Inputs are already scoped and filtered by the Worker.
+// ---------------------------------------------------------------------------
+
+export interface BatchActivity {
+  batch: EligibleBatch;
+  /** Eligible students in the batch. Null when the population is unknown. */
+  eligibleStudents: number | null;
+  /** Unique students with at least one verified participation in the view. */
+  participatingStudents: number;
+  verifiedParticipations: number;
+  /** Percent of eligible students who participated. Null when not computable. */
+  participationRate: number | null;
+}
+
+export function buildBatchActivity(
+  records: ParticipationRecord[],
+  eligible: Record<EligibleBatch, number>
+): BatchActivity[] {
+  return ELIGIBLE_BATCHES.map((batch) => {
+    const verified = records.filter((r) => r.batch === batch && r.bucket === 'verified');
+    const participating = new Set(verified.map((r) => r.studentId)).size;
+    const population = eligible[batch] > 0 ? eligible[batch] : null;
+    return {
+      batch,
+      eligibleStudents: population,
+      participatingStudents: participating,
+      verifiedParticipations: verified.length,
+      participationRate: population ? Math.round((participating / population) * 1000) / 10 : null
+    };
+  });
+}
+
+export interface RosterStudent {
+  studentId: string;
+  name: string;
+  registrationId: string;
+  mentorName: string;
+  status: RequestStatus;
+  bucket: ParticipationBucket;
+}
+
+export interface RosterTeam {
+  team: string;
+  mentors: string[];
+  students: RosterStudent[];
+}
+
+export interface RosterBatch {
+  batch: EligibleBatch;
+  participating: number;
+  teams: RosterTeam[];
+}
+
+/** Students of one event grouped by batch, then team. Missing teams go to "Unassigned". */
+export function buildEventRoster(records: ParticipationRecord[]): RosterBatch[] {
+  return ELIGIBLE_BATCHES.map((batch) => {
+    const rows = records.filter((r) => r.batch === batch);
+    const teams = new Map<string, RosterTeam>();
+    for (const r of rows) {
+      const team = r.teamName?.trim() || 'Unassigned';
+      let entry = teams.get(team);
+      if (!entry) {
+        entry = { team, mentors: [], students: [] };
+        teams.set(team, entry);
+      }
+      if (r.mentorId && !entry.mentors.includes(r.mentorName)) entry.mentors.push(r.mentorName);
+      entry.students.push({
+        studentId: r.studentId,
+        name: r.studentName,
+        registrationId: r.registrationId,
+        mentorName: r.mentorName,
+        status: r.status,
+        bucket: r.bucket
+      });
+    }
+    const ordered = [...teams.values()]
+      .map((t) => ({ ...t, students: t.students.sort((a, b) => a.name.localeCompare(b.name)) }))
+      .sort((a, b) => (a.team === 'Unassigned' ? 1 : b.team === 'Unassigned' ? -1 : a.team.localeCompare(b.team)));
+    return {
+      batch,
+      participating: new Set(rows.filter((r) => r.bucket === 'verified').map((r) => r.studentId)).size,
+      teams: ordered
+    };
+  });
 }

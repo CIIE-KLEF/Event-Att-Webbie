@@ -129,7 +129,7 @@ async function fetchEventRequestsForStudents(env: Env, studentIds?: string[]): P
   if (!studentIds) {
     const { data } = await supabase
       .from('event_requests')
-      .select('id, student_id, event_name, event_category, start_date, end_date, venue, purpose, status, created_at, updated_at, completed_at, deleted_at')
+      .select('id, student_id, event_name, event_category, start_date, end_date, venue, purpose, team_name, status, created_at, updated_at, completed_at, deleted_at')
       .is('deleted_at', null)
       .order('start_date', { ascending: false })
       .limit(REQUEST_LIMIT);
@@ -139,7 +139,7 @@ async function fetchEventRequestsForStudents(env: Env, studentIds?: string[]): P
     const chunk = studentIds.slice(i, i + 100);
     const { data } = await supabase
       .from('event_requests')
-      .select('id, student_id, event_name, event_category, start_date, end_date, venue, purpose, status, created_at, updated_at, completed_at, deleted_at')
+      .select('id, student_id, event_name, event_category, start_date, end_date, venue, purpose, team_name, status, created_at, updated_at, completed_at, deleted_at')
       .is('deleted_at', null)
       .in('student_id', chunk)
       .order('start_date', { ascending: false })

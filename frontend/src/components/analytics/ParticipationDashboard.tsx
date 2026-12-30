@@ -1,52 +1,44 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from 'recharts';
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { request, ApiRequestError } from '../../lib/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { SkeletonList } from '../common/Skeleton';
 import { ExportControls } from '../mentor/MentorBits';
 import { thisMonthRange, thisWeekRange, istDateString } from '@shared/mentor';
 
-// Palette from the site's design tokens (primary, accent, success, warning).
+// Loaded only when an event is opened, so the dashboard's first paint stays light.
+const EventDetailModal = lazy(() => import('./EventDetailModal'));
+
+// Consistent batch colours across every chart and the event bars.
 const BATCH_COLORS: Record<string, string> = { Y23: '#2563EB', Y24: '#A32A3B', Y25: '#2F6B4F' };
-const STATUS_COLORS = { pending: '#8A5A12', approved: '#2563EB', verified: '#2F6B4F', rejected: '#A32A3B' };
-const STATUS_LABELS = { pending: 'Pending approval', approved: 'Approved (not verified)', verified: 'Verified completed', rejected: 'Rejected' };
+const EVENTS_PER_PAGE = 15;
+
+interface BatchActivity {
+  batch: string;
+  eligibleStudents: number | null;
+  participatingStudents: number;
+  verifiedParticipations: number;
+  participationRate: number | null;
+}
+
+interface EventOverview {
+  eventKey: string;
+  eventName: string;
+  eventStartDate: string;
+  eventCategory: string;
+  uniqueStudents: number;
+  verifiedStudents: number;
+  batches: Record<string, { students: number; verified: number }>;
+}
 
 interface DashboardResponse {
   scope: { batches: string[]; primary: boolean };
   charts: {
     summary: { pending: number; approved: number; verified: number; rejected: number; totalRecords: number };
-    byBatch: Array<{ batch: string; uniqueStudents: number; verifiedStudents: number }>;
-    assignedByBatch: Record<string, number>;
-    byEvent: Array<{ eventKey: string; eventName: string; uniqueStudents: number; verifiedStudents: number }>;
-    weeklyByBatch: Array<{ key: string; label: string; Y23: number; Y24: number; Y25: number }>;
-    monthlyByBatch: Array<{ key: string; label: string; Y23: number; Y24: number; Y25: number }>;
-    frequency: Array<{ label: string; students: number }>;
+    batchActivity: BatchActivity[];
+    eventOverview: EventOverview[];
   };
-  records: Array<{
-    studentName: string;
-    registrationId: string;
-    batch: string;
-    mentorName: string;
-    eventName: string;
-    eventStartDate: string;
-    status: string;
-    bucket: string;
-  }>;
   options: {
     events: Array<{ key: string; label: string }>;
     mentors: Array<{ id: string; name: string }>;
@@ -69,6 +61,7 @@ export function ParticipationDashboard({
   const [batch, setBatch] = useState('all');
   const [eventKey, setEventKey] = useState('');
   const [mentorId, setMentorId] = useState('');
+  const [openEvent, setOpenEvent] = useState<string | null>(null);
 
   // Dates are IST calendar dates. Presets are resolved in IST.
   const range = useMemo(() => {
@@ -97,6 +90,9 @@ export function ParticipationDashboard({
 
   const data = query.data;
   const invalidRange = period === 'custom' && !!customFrom && !!customTo && customFrom > customTo;
+  // The popup inherits the period, batch and mentor filters. The event itself comes from the click.
+  const { eventKey: _selectedEvent, ...detailParams } = params;
+  const closeEvent = useCallback(() => setOpenEvent(null), []);
 
   return (
     <div className="space-y-5">
@@ -192,167 +188,129 @@ export function ParticipationDashboard({
         data.charts.summary.totalRecords === 0 ? (
           <EmptyState text="No participation records match these filters yet." />
         ) : (
-          <Charts data={data} />
+          <div className="space-y-5">
+            <BatchActivityCard rows={data.charts.batchActivity} />
+            <EventOverviewCard events={data.charts.eventOverview} onOpen={setOpenEvent} />
+          </div>
         )
       ) : null}
+
+      <p className="text-[11.5px] text-muted-foreground">Last updated {istDateString()} (IST).</p>
+
+      {openEvent && (
+        <Suspense fallback={null}>
+          <EventDetailModal eventKey={openEvent} params={detailParams} onClose={closeEvent} />
+        </Suspense>
+      )}
     </div>
   );
 }
 
-function Charts({ data }: { data: DashboardResponse }) {
-  const { charts, records } = data;
-  const batchBars = charts.byBatch.map((b) => ({
-    batch: b.batch,
-    'Assigned students': charts.assignedByBatch[b.batch] || 0,
-    'Unique participants': b.uniqueStudents,
-    'Verified participation': b.verifiedStudents
+function BatchActivityCard({ rows }: { rows: BatchActivity[] }) {
+  const chartRows = rows.map((r) => ({
+    batch: r.batch,
+    'Participating students': r.participatingStudents,
+    'Verified participations': r.verifiedParticipations
   }));
-  const statusData = (Object.keys(STATUS_LABELS) as Array<keyof typeof STATUS_LABELS>).map((k) => ({
-    name: STATUS_LABELS[k],
-    key: k,
-    value: charts.summary[k]
-  }));
-  const eventBars = [...charts.byEvent]
-    .sort((a, b) => b.uniqueStudents - a.uniqueStudents)
-    .slice(0, 10)
-    .map((e) => ({ name: e.eventName.length > 28 ? `${e.eventName.slice(0, 27)}…` : e.eventName, students: e.uniqueStudents, verified: e.verifiedStudents }));
-  const batchesInUse = data.scope.batches;
+  return (
+    <ChartCard title="Batch activity overview" description="Verified participation by batch for the selected period. Rates use the eligible students in each batch.">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {rows.map((r) => (
+          <div key={r.batch} className="border border-line p-3">
+            <div className="flex items-center gap-2 text-[13px] font-medium">
+              <span aria-hidden className="inline-block h-2.5 w-2.5" style={{ background: BATCH_COLORS[r.batch] }} />
+              {r.batch}
+            </div>
+            <p className="mt-2 text-[22px] font-semibold tabular-nums">{r.participatingStudents}</p>
+            <p className="text-[12px] text-muted-foreground">participating students · {r.verifiedParticipations} verified participations</p>
+            <p className="mt-2 text-[12px] text-muted-foreground">
+              {r.participationRate === null
+                ? 'Eligible student count unavailable, so no rate is shown.'
+                : `${r.participationRate}% of ${r.eligibleStudents} eligible students`}
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4">
+        <Chart height={220}>
+          <BarChart data={chartRows}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line, #E2E8F0)" />
+            <XAxis dataKey="batch" tick={{ fontSize: 11 }} />
+            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+            <Tooltip />
+            <Legend />
+            <Bar dataKey="Participating students" fill="#2563EB" radius={[2, 2, 0, 0]} />
+            <Bar dataKey="Verified participations" fill="#2F6B4F" radius={[2, 2, 0, 0]} />
+          </BarChart>
+        </Chart>
+      </div>
+    </ChartCard>
+  );
+}
+
+function EventOverviewCard({ events, onOpen }: { events: EventOverview[]; onOpen: (key: string) => void }) {
+  const [shown, setShown] = useState(EVENTS_PER_PAGE);
+  if (events.length === 0) {
+    return <EmptyState text="No events in this view." compact />;
+  }
+  const batches = Object.keys(BATCH_COLORS);
+  const totalFor = (e: EventOverview) => batches.reduce((n, b) => n + (e.batches[b]?.students || 0), 0);
+  const maxTotal = Math.max(1, ...events.map(totalFor));
+  const visible = events.slice(0, shown);
 
   return (
-    <div className="space-y-5">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Weekly participation" description="Participations by batch, per IST week of the event.">
-          {charts.weeklyByBatch.length === 0 ? (
-            <EmptyState text="No weekly data yet." compact />
-          ) : (
-            <Chart>
-              <BarChart data={charts.weeklyByBatch}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--line, #E2E8F0)" />
-                <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Legend />
-                {batchesInUse.map((b) => (
-                  <Bar key={b} dataKey={b} name={b} fill={BATCH_COLORS[b]} radius={[2, 2, 0, 0]} />
-                ))}
-              </BarChart>
-            </Chart>
-          )}
-        </ChartCard>
-
-        <ChartCard title="Monthly participation trend" description="Participations per batch by event month.">
-          {charts.monthlyByBatch.length === 0 ? (
-            <EmptyState text="No monthly data yet." compact />
-          ) : (
-            <Chart>
-              <LineChart data={charts.monthlyByBatch}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--line, #E2E8F0)" />
-                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Legend />
-                {batchesInUse.map((b) => (
-                  <Line key={b} type="monotone" dataKey={b} name={b} stroke={BATCH_COLORS[b]} strokeWidth={2} dot={{ r: 3 }} />
-                ))}
-              </LineChart>
-            </Chart>
-          )}
-        </ChartCard>
-
-        <ChartCard title="Batch-wise distribution" description="Assigned students, unique participants and verified participation.">
-          <Chart>
-            <BarChart data={batchBars}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--line, #E2E8F0)" />
-              <XAxis dataKey="batch" tick={{ fontSize: 11 }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Legend />
-              <Bar dataKey="Assigned students" fill="#94A3B8" radius={[2, 2, 0, 0]} />
-              <Bar dataKey="Unique participants" fill="#2563EB" radius={[2, 2, 0, 0]} />
-              <Bar dataKey="Verified participation" fill="#2F6B4F" radius={[2, 2, 0, 0]} />
-            </BarChart>
-          </Chart>
-        </ChartCard>
-
-        <ChartCard title="Request status" description="Pending, approved, verified and rejected requests.">
-          <Chart>
-            <PieChart>
-              <Pie data={statusData} dataKey="value" nameKey="name" innerRadius="55%" outerRadius="85%" paddingAngle={2}>
-                {statusData.map((s) => (
-                  <Cell key={s.key} fill={STATUS_COLORS[s.key]} />
-                ))}
-              </Pie>
-              <Tooltip />
-              <Legend />
-            </PieChart>
-          </Chart>
-        </ChartCard>
-
-        <ChartCard title="Event-wise participation" description="Top 10 events by unique students." className="lg:col-span-2">
-          {eventBars.length === 0 ? (
-            <EmptyState text="No events in this view." compact />
-          ) : (
-            <Chart height={Math.max(220, eventBars.length * 34)}>
-              <BarChart data={eventBars} layout="vertical" margin={{ left: 8, right: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--line, #E2E8F0)" horizontal={false} />
-                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                <YAxis type="category" dataKey="name" width={180} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="students" name="Unique students" fill="#2563EB" radius={[0, 2, 2, 0]} />
-                <Bar dataKey="verified" name="Verified" fill="#2F6B4F" radius={[0, 2, 2, 0]} />
-              </BarChart>
-            </Chart>
-          )}
-        </ChartCard>
-
-        <ChartCard title="Participation frequency" description="How many students attended 1, 2, 3 or more distinct events.">
-          <Chart>
-            <BarChart data={charts.frequency}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--line, #E2E8F0)" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Bar dataKey="students" name="Students" fill="#1D4ED8" radius={[2, 2, 0, 0]} />
-            </BarChart>
-          </Chart>
-        </ChartCard>
+    <ChartCard title="Event participation overview" description="Unique students per batch for each event. Select an event to see its teams and students.">
+      <div className="mb-3 flex flex-wrap gap-4 text-[12px]" aria-hidden>
+        {batches.map((b) => (
+          <span key={b} className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-2.5 w-2.5" style={{ background: BATCH_COLORS[b] }} />
+            {b}
+          </span>
+        ))}
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-[15px]">Participant records</CardTitle>
-          <CardDescription>Showing up to 25 of {records.length} rows for the filters above.</CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <table className="w-full min-w-[640px] text-left text-[12.5px]">
-            <thead className="bg-muted/40 text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2">Student</th>
-                <th className="px-3 py-2">Reg ID</th>
-                <th className="px-3 py-2">Batch</th>
-                <th className="px-3 py-2">Event</th>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {records.slice(0, 25).map((r, i) => (
-                <tr key={`${r.registrationId}-${r.eventName}-${i}`}>
-                  <td className="px-3 py-2 font-medium">{r.studentName}</td>
-                  <td className="px-3 py-2">{r.registrationId || '—'}</td>
-                  <td className="px-3 py-2">{r.batch}</td>
-                  <td className="px-3 py-2">{r.eventName}</td>
-                  <td className="px-3 py-2">{r.eventStartDate}</td>
-                  <td className="px-3 py-2">{r.status}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
-      <p className="text-[11.5px] text-muted-foreground">Last updated {istDateString()} (IST).</p>
-    </div>
+      <ul className="divide-y divide-line">
+        {visible.map((e) => {
+          const total = totalFor(e);
+          return (
+            <li key={e.eventKey}>
+              <button
+                type="button"
+                onClick={() => onOpen(e.eventKey)}
+                aria-label={`${e.eventName}: ${batches.map((b) => `${b} ${e.batches[b]?.students || 0}`).join(', ')} students. Open details.`}
+                className="grid w-full gap-2 py-3 text-left hover:bg-muted/40 focus-visible:outline focus-visible:outline-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:items-center"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-[13px] font-medium">{e.eventName}</span>
+                  <span className="block text-[11.5px] text-muted-foreground">
+                    {e.eventStartDate} · {e.eventCategory} · {total} student{total === 1 ? '' : 's'}
+                  </span>
+                </span>
+                <span className="flex h-6 w-full overflow-hidden bg-muted/40" style={{ width: `${Math.max(4, (total / maxTotal) * 100)}%` }}>
+                  {batches.map((b) => {
+                    const n = e.batches[b]?.students || 0;
+                    if (!n) return null;
+                    return (
+                      <span
+                        key={b}
+                        className="flex items-center justify-center text-[11px] font-medium text-white"
+                        style={{ background: BATCH_COLORS[b], width: `${(n / total) * 100}%` }}
+                      >
+                        {n}
+                      </span>
+                    );
+                  })}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {events.length > shown && (
+        <button type="button" className="mt-3 text-[12.5px] underline" onClick={() => setShown((n) => n + EVENTS_PER_PAGE)}>
+          Show more events ({events.length - shown} more)
+        </button>
+      )}
+    </ChartCard>
   );
 }
 
@@ -368,11 +326,11 @@ function ChartCard({ title, description, children, className }: { title: string;
   );
 }
 
-function Chart({ children, height = 260 }: { children: ReactNode; height?: number }) {
+function Chart({ children, height = 260 }: { children: ReactElement; height?: number }) {
   return (
-    <div role="img" className="w-full" style={{ height }}>
+    <div role="img" aria-label="Chart" className="w-full" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        {children as ReactElement}
+        {children}
       </ResponsiveContainer>
     </div>
   );

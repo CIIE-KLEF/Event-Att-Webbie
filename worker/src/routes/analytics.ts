@@ -1,11 +1,11 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import {
   ELIGIBLE_BATCHES,
   buildAnalyticsOptions,
-  buildBatchTrend,
-  buildFrequency,
+  buildBatchActivity,
+  buildEventRoster,
   buildParticipationAnalytics,
   filterParticipationRecords,
   isPrimaryAdmin,
@@ -33,17 +33,18 @@ const DashboardQuery = z.object({
   category: z.string().max(100).optional()
 });
 
-analytics.get('/dashboard', zValidator('query', DashboardQuery), async (c) => {
+const EventQuery = DashboardQuery.extend({
+  eventKey: z.string().min(1).max(400)
+});
+
+/** Shared access check and scoped record load for both dashboard endpoints. */
+async function scopedRecords(c: Context<{ Bindings: Env }>, q: z.infer<typeof DashboardQuery>) {
   const profile = c.get('profile');
   const scope = await getAnalyticsScope(c.env, profile);
-  if (!scope.allowed) {
-    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have access to the analytics dashboard.');
-  }
-  const q = c.req.valid('query');
+  if (!scope.allowed) return { error: 'FORBIDDEN' as const, scope, profile };
   if (q.batch && q.batch !== 'all' && !scope.batches.includes(q.batch as EligibleBatch)) {
-    return errorResponse(c, 403, 'BATCH_NOT_GRANTED', 'You do not have access to this batch.');
+    return { error: 'BATCH_NOT_GRANTED' as const, scope, profile };
   }
-
   const dataset = await loadParticipationDataset(c.env);
   const scoped = scopeRecordsToBatches(dataset.records, scope.batches);
   const filters: ParticipationFilters = {
@@ -56,12 +57,25 @@ analytics.get('/dashboard', zValidator('query', DashboardQuery), async (c) => {
     category: q.category || null
   };
   const filtered = filterParticipationRecords(scoped, filters);
+  return { error: null, scope, profile, dataset, scoped, filtered };
+}
+
+analytics.get('/dashboard', zValidator('query', DashboardQuery), async (c) => {
+  const r = await scopedRecords(c, c.req.valid('query'));
+  if (r.error === 'FORBIDDEN') {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have access to the analytics dashboard.');
+  }
+  if (r.error === 'BATCH_NOT_GRANTED') {
+    return errorResponse(c, 403, 'BATCH_NOT_GRANTED', 'You do not have access to this batch.');
+  }
+  const { scope, profile, dataset, scoped, filtered } = r;
   const result = buildParticipationAnalytics(filtered);
 
-  const assigned: Record<EligibleBatch, number> = { Y23: 0, Y24: 0, Y25: 0 };
+  // Eligible population ignores the period and event filters, so rates stay honest.
+  const eligible: Record<EligibleBatch, number> = { Y23: 0, Y24: 0, Y25: 0 };
   for (const s of dataset.students.values()) {
     const b = s.batch as EligibleBatch;
-    if (scope.batches.includes(b)) assigned[b] += 1;
+    if (scope.batches.includes(b)) eligible[b] += 1;
   }
 
   const options = buildAnalyticsOptions(
@@ -73,28 +87,44 @@ analytics.get('/dashboard', zValidator('query', DashboardQuery), async (c) => {
     scope: { batches: scope.batches, primary: scope.primary, allBatches: [...ELIGIBLE_BATCHES] },
     charts: {
       summary: result.summary,
-      byBatch: result.byBatch.filter((b) => scope.batches.includes(b.batch)),
-      assignedByBatch: assigned,
-      byEvent: result.byEvent.slice(0, 50).map(({ venue: _venue, ...e }) => e),
-      weeklyByBatch: buildBatchTrend(filtered, 'week'),
-      monthlyByBatch: buildBatchTrend(filtered, 'month'),
-      monthlyTrend: result.monthlyTrend,
-      frequency: buildFrequency(filtered)
+      batchActivity: buildBatchActivity(filtered, eligible).filter((b) => scope.batches.includes(b.batch)),
+      // Venue and purpose are only sent by the event detail endpoint.
+      eventOverview: result.byEvent.slice(0, 50).map(({ venue: _venue, ...e }) => e)
     },
-    // Participant rows for drill-down. Venue and purpose are not sent.
-    records: filtered.map((r) => ({
-      studentName: r.studentName,
-      registrationId: r.registrationId,
-      batch: r.batch,
-      mentorName: r.mentorName,
-      eventName: r.eventName,
-      eventCategory: r.eventCategory,
-      eventStartDate: r.eventStartDate,
-      eventEndDate: r.eventEndDate,
-      status: r.status,
-      bucket: r.bucket
-    })),
     options: { ...options, mentors: isPrimaryAdmin(profile) ? options.mentors : [] },
+    generatedAt: new Date().toISOString()
+  });
+});
+
+// Lazy detail for one event. Loaded only when the popup opens.
+analytics.get('/event', zValidator('query', EventQuery), async (c) => {
+  const r = await scopedRecords(c, c.req.valid('query'));
+  if (r.error === 'FORBIDDEN') {
+    return errorResponse(c, 403, 'FORBIDDEN', 'You do not have access to the analytics dashboard.');
+  }
+  if (r.error === 'BATCH_NOT_GRANTED') {
+    return errorResponse(c, 403, 'BATCH_NOT_GRANTED', 'You do not have access to this batch.');
+  }
+  const { filtered } = r;
+  const head = filtered[0];
+  if (!head) {
+    return errorResponse(c, 404, 'EVENT_NOT_FOUND', 'No participation records for this event in your view.');
+  }
+  const counts = { pending: 0, approved: 0, verified: 0, rejected: 0 };
+  for (const rec of filtered) counts[rec.bucket] += 1;
+
+  return c.json({
+    event: {
+      eventName: head.eventName,
+      category: head.eventCategory,
+      startDate: head.eventStartDate,
+      endDate: head.eventEndDate,
+      // The event request form records a location, not an organiser.
+      location: head.venue || null
+    },
+    counts,
+    totalParticipatingStudents: new Set(filtered.filter((rec) => rec.bucket === 'verified').map((rec) => rec.studentId)).size,
+    roster: buildEventRoster(filtered.filter((rec) => rec.bucket !== 'rejected')),
     generatedAt: new Date().toISOString()
   });
 });
