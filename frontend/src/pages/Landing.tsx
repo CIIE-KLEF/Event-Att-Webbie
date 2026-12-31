@@ -77,9 +77,6 @@ export function LandingPage() {
                 <Link to="/login">
                   <Button size="lg">Sign in</Button>
                 </Link>
-                <Link to="/signup">
-                  <Button size="lg" variant="outline">Create student account</Button>
-                </Link>
               </>
             )}
           </div>

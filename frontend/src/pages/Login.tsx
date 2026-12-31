@@ -163,14 +163,9 @@ export function LoginPage() {
       </form>
 
       <div className="mt-6 space-y-3 border-t border-line pt-5 text-[12.5px]">
-        <div className="flex items-center justify-between">
-          <Link to="/forgot-password" className="font-medium text-accent-600 underline-offset-4 hover:underline">
-            Forgot your password?
-          </Link>
-          <Link to="/signup" className="font-medium text-accent-600 underline-offset-4 hover:underline">
-            New student? Create account
-          </Link>
-        </div>
+        <Link to="/forgot-password" className="font-medium text-accent-600 underline-offset-4 hover:underline">
+          Forgot your password?
+        </Link>
       </div>
     </AuthShell>
   );

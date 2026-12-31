@@ -119,20 +119,6 @@ export const MfaChallengeSchema = z.object({
 });
 export type MfaChallengeInput = z.infer<typeof MfaChallengeSchema>;
 
-// Student self-registration (email + password + name + student details)
-export const StudentRegisterSchema = z.object({
-  email: z.string().email('Valid institutional email required').trim().toLowerCase(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-  captchaId: z.string().min(1).max(64),
-  captchaAnswer: z.string().trim().min(1).max(10),
-  name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-  dept: z.string().min(2, 'Branch is required').max(80),
-  studentId: z.string().trim().min(1, 'Student ID is required').max(50),
-  year: yearField,
-  phone: phoneField
-});
-export type StudentRegisterInput = z.infer<typeof StudentRegisterSchema>;
-
 // Own profile update (student or faculty)
 export const ProfileUpdateSchema = z.object({
   name: z.string().min(2).max(100).optional(),

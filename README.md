@@ -213,8 +213,6 @@ Worker (`worker/wrangler.toml` vars and secrets):
 | `RESEND_API_KEY` | secret, optional | Email notifications (off when `FEATURE_EMAIL_NOTIFICATIONS=false`) |
 | `FEATURE_EMAIL_NOTIFICATIONS` | var | `true`/`false` |
 | `FEATURE_MALWARE_SCANNER` | var | `true`/`false` |
-| `ALLOWED_SELF_SIGNUP_DOMAIN` | var | Comma-separated allowed signup domains |
-| `FEATURE_STUDENT_SELF_SIGNUP` | var | `true`/`false` |
 | `CORS_ALLOWED_ORIGINS` | var | Comma-separated origins |
 | `APP_URL` | var | Public site URL for reset links |
 | `ENVIRONMENT` | var | `production` or `development` |

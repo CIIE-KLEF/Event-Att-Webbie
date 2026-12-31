@@ -38,7 +38,6 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, n
   );
 
 const LoginPage = page(() => import('./pages/Login'), 'LoginPage');
-const SignupPage = page(() => import('./pages/Signup'), 'SignupPage');
 const ProfilePage = page(() => import('./pages/Profile'), 'ProfilePage');
 const ForgotPasswordPage = page(() => import('./pages/ResetPassword'), 'ForgotPasswordPage');
 const ErrorPage = page(() => import('./pages/ErrorPage'), 'ErrorPage');
@@ -133,7 +132,6 @@ export default function App() {
       <Routes>
         <Route path="/" element={<PublicEntry />} />
         <Route path="/login" element={<PublicEntry />} />
-        <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ForgotPasswordPage />} />
         <Route path="/mfa" element={<MfaChallengePage />} />

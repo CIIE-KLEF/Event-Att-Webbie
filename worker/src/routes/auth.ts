@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { EmailCheckSchema, LoginSchema, PasswordResetRequestSchema, StudentRegisterSchema, PasswordUpdateSchema, MfaChallengeSchema } from '@cii/shared';
+import { EmailCheckSchema, LoginSchema, PasswordResetRequestSchema, PasswordUpdateSchema, MfaChallengeSchema } from '@cii/shared';
 import { getSupabase, createAuthClient } from '../services/db';
 import { logAudit } from '../services/audit';
 import { rateLimit } from '../middleware/rateLimit';
@@ -13,7 +13,6 @@ import {
   resetLoginFailures
 } from '../middleware/auth';
 import { getCounsellor } from '../services/approvals';
-import { cleanupOrphanLogin } from '../services/removal';
 import { getEffectivePermissions } from '../services/permissions';
 import {
   normalizeRecoveryCode,
@@ -28,7 +27,7 @@ const auth = new Hono<{ Bindings: Env }>();
 
 const authRateLimiter = rateLimit({ max: 10, windowSeconds: 60 });
 
-// Typed-text check shown on login, signup and password reset.
+// Typed-text check shown on login and password reset.
 // Only tells the login page whether to ask for an authenticator code. Login still requires the code.
 auth.post('/mfa-required', authRateLimiter, zValidator('json', EmailCheckSchema), async (c) => {
   const { email } = c.req.valid('json');
@@ -42,17 +41,6 @@ auth.get('/captcha', rateLimit({ max: 30, windowSeconds: 60 }), async (c) => {
   c.executionCtx.waitUntil(saved);
   return c.json({ id, svg });
 });
-
-// ALLOWED_SELF_SIGNUP_DOMAIN may list several domains: "ciie.edu.in,gmail.com".
-function emailAllowed(env: Env, email: string): boolean {
-  const allowed = (env.ALLOWED_SELF_SIGNUP_DOMAIN || '')
-    .toLowerCase()
-    .split(',')
-    .map((d) => d.trim().replace(/^@/, ''))
-    .filter(Boolean);
-  const domain = email.split('@')[1] || '';
-  return allowed.some((d) => domain === d || domain.endsWith(`.${d}`));
-}
 
 auth.post('/login', authRateLimiter, zValidator('json', LoginSchema), async (c) => {
   const body = c.req.valid('json');
@@ -252,80 +240,6 @@ auth.post('/change-password', requireAuth, zValidator('json', PasswordUpdateSche
   }
   await logAudit(c, user.id, 'PASSWORD_CHANGE', 'auth', user.id, null, null, c.req.header('CF-Connecting-IP') || '');
   return c.json({ message: 'Password updated.' });
-});
-
-// First signup: email + password + name + student details.
-auth.post('/signup', authRateLimiter, zValidator('json', StudentRegisterSchema), async (c) => {
-  if (c.env.FEATURE_STUDENT_SELF_SIGNUP !== 'true') {
-    return errorResponse(c, 403, 'SELF_SIGNUP_DISABLED', 'Self registration is currently disabled. Please contact an administrator.');
-  }
-  const body = c.req.valid('json');
-
-  if (!emailAllowed(c.env, body.email)) {
-    return errorResponse(c, 403, 'DOMAIN_NOT_ALLOWED', 'Registration is restricted to your institutional email domain.');
-  }
-  if (!(await verifyCaptcha(c.env, body.captchaId, body.captchaAnswer))) {
-    return errorResponse(c, 400, 'CAPTCHA_FAILED', 'The characters did not match. Try again with the new image.');
-  }
-
-  const supabase = getSupabase(c.env);
-
-  const { data: existing } = await supabase
-    .from('profiles')
-    .select('id')
-    .eq('email', body.email)
-    .maybeSingle();
-  if (existing) {
-    return errorResponse(c, 409, 'EMAIL_EXISTS', 'An account with this email already exists. Please sign in.');
-  }
-
-  const createLogin = () =>
-    supabase.auth.admin.createUser({
-      email: body.email,
-      password: body.password,
-      email_confirm: true
-    });
-  let { data: userData, error: userErr } = await createLogin();
-  if (userErr && /already|registered|exists/i.test(userErr.message || '')) {
-    // A deleted profile can leave its login behind. Clear it, then try once more.
-    if (await cleanupOrphanLogin(c.env, body.email)) {
-      const retry = await createLogin();
-      userData = retry.data;
-      userErr = retry.error;
-    }
-  }
-
-  if (userErr || !userData?.user) {
-    const msg = /already|registered|exists/i.test(userErr?.message || '')
-      ? 'An account with this email already exists. Please sign in.'
-      : 'Could not create the account. Please try again.';
-    return errorResponse(c, 400, 'REGISTRATION_FAILED', msg);
-  }
-
-  const { error: profileErr } = await supabase.from('profiles').insert({
-    id: userData.user.id,
-    role: 'student',
-    status: 'active',
-    name: body.name,
-    dept: body.dept,
-    student_id: body.studentId,
-    year: body.year,
-    phone: body.phone,
-    email: body.email
-  });
-
-  if (profileErr) {
-    await supabase.auth.admin.deleteUser(userData.user.id);
-    return errorResponse(c, 500, 'PROFILE_CREATION_FAILED', 'Could not create your student profile.');
-  }
-
-  await logAudit(c, userData.user.id, 'SELF_REGISTRATION', 'profiles', userData.user.id, null, {
-    role: 'student',
-    name: body.name,
-    dept: body.dept
-  });
-
-  return c.json({ message: 'Account created. You can sign in now.' }, 201);
 });
 
 auth.get('/me', requireAuth, async (c) => {

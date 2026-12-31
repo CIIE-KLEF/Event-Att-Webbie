@@ -114,7 +114,6 @@ export async function request<T>(
   // other auth errors must reach the screen with their real message.
   const isAuthCall =
     path.startsWith('/api/auth/login') ||
-    path.startsWith('/api/auth/signup') ||
     path.startsWith('/api/auth/refresh') ||
     path.startsWith('/api/auth/reset-password') ||
     path.startsWith('/api/auth/mfa/challenge');

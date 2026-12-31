@@ -15,10 +15,6 @@ export interface Env {
   // Malware scanner
   FEATURE_MALWARE_SCANNER?: string;
 
-  // Self signup
-  ALLOWED_SELF_SIGNUP_DOMAIN?: string;
-  FEATURE_STUDENT_SELF_SIGNUP?: string;
-
   // CORS
   CORS_ALLOWED_ORIGINS?: string;
 

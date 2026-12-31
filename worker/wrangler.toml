@@ -27,9 +27,6 @@ bucket_name = "ciie-private-documents"
 ENVIRONMENT = "production"
 FEATURE_EMAIL_NOTIFICATIONS = "false"
 FEATURE_MALWARE_SCANNER = "false"
-# Comma-separated list, e.g. "ciie.edu.in,gmail.com". Subdomains are allowed.
-ALLOWED_SELF_SIGNUP_DOMAIN = "kluniversity.in,ciie.edu.in,gmail.com"
-FEATURE_STUDENT_SELF_SIGNUP = "true"
 CORS_ALLOWED_ORIGINS = "https://hti.ccwu.cc,https://hti-portal.pages.dev,http://localhost:5173,http://localhost:5174"
 APP_URL = "https://hti.ccwu.cc"
 
