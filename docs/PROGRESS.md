@@ -27,7 +27,7 @@ Branch: `feature/dashboard-mentor-import`. Production is not deployed from this 
 
 ## Pending
 
-1. **Preview seed:** `ciie-preview` has 7 profiles from `preview_dev_seed`. Provenance unverified. Back up, then replace with synthetic `*.example.test` accounts.
+1. ~~Preview seed~~ **Done.** The 7 `preview_dev_seed` profiles were kept in place (their IDs are referenced by about 25 foreign keys) and their identity fields rewritten to `*.test@example.test`. Backup of the original fields: `$TEMP/claude/scratch/preview-seed-backup-2026-12-31.json`. Passwords for the synthetic accounts: `$TEMP/claude/scratch/preview-test-password.txt`. Sign-in verified against the preview Auth API: correct password returns 200 with a token, wrong password returns 400. Root causes found on the way: null `auth.users.created_at` (GoTrue 500), no identity rows (login fails), null `instance_id`.
 2. **Preview frontend:** not deployed. Needs `APP_URL` for the preview in `[env.preview.vars]`, and a Pages project separate from production.
 3. **Supabase Auth:** turn off "Allow new users to sign up" for production and preview (dashboard, Tarun).
 4. **Login and `/me`:** already at the minimum DB hops for the current design. Local JWT verification needs a written security review (signing keys, revocation, suspension) before implementation.
