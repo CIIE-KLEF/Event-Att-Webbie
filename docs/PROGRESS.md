@@ -100,3 +100,25 @@ Verified on preview (`ciie-portal-api-preview` and `ciie-portal-preview`, `gqory
 1. Browser test of login, dashboard and an import through the wizard on preview.
 2. Mentor access audit (cross-mentor reads, document downloads, stale cache after reassignment).
 3. Grafana Cloud Free setup and an uptime check on `/api/health`.
+
+## Session update 2: browser checks, access control, robots
+
+**Browser (Chrome DevTools, preview frontend, isolated profile)**
+- Login page has no "Create account" link (signup removal confirmed in the UI).
+- Admin sign-in (captcha typed as shown): click to `/admin/users` in 2.9 s.
+- Cold dashboard load (`/admin/analytics`, reload with cache ignored): DOMContentLoaded 338 ms; `/api/auth/me` 460 ms; `/api/analytics/dashboard` 1,297 ms, starting only at 1,024 ms after the app's auth bootstrap. Dashboard ready about 2.3 s after navigation.
+- Dashboard renders real preview data: batch counts 1000 / 1002 / 1000 eligible (the 1002 includes two seed students), event overview renders.
+- Lighthouse mobile on the dashboard: Accessibility 98, Best Practices 96, SEO 92, Agentic 50. The performance score is not produced by this tool and has not been measured. Failing audits: logo `img` aspect ratio, heading order (`h3` after `h1`), an event button whose accessible name differs from its label, and `robots.txt` (now fixed: the SPA was serving HTML for it).
+
+**Access control (`scripts/security-smoke.mjs`, live on preview): 7 of 7 pass**
+- Anonymous → dashboard: 401. Student → dashboard: 403. Student → mentor import plan and apply: 403.
+- Faculty without MFA onboarding → dashboard: 403. Forged token: 401. Missing bearer: 401.
+- Suspension is enforced immediately: a student whose account was set to `deactivated` was refused with a token issued before the change (403 `ACCOUNT_DEACTIVATED`). Account restored afterwards.
+
+**Still open**
+- Cross-mentor isolation needs a mentor account that has completed MFA onboarding (a TOTP secret to test with). `mentor.test` has not, so the mentor-scoped routes have not been exercised.
+- Document download authorisation for mentors: not tested.
+- Grafana Cloud Free: no account, no dashboards.
+- Login target 1–2 s: 2.9 s measured in the browser. Not met.
+- Dashboard aggregation SQL and the k6 load test: not done.
+- Preview `index.html` still preconnects to the production API host.
