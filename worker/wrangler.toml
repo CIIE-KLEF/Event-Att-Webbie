@@ -66,7 +66,11 @@ bucket_name = "ciie-preview-private-documents"
 ENVIRONMENT = "preview"
 FEATURE_EMAIL_NOTIFICATIONS = "false"
 FEATURE_MALWARE_SCANNER = "false"
-CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174"
+CORS_ALLOWED_ORIGINS = "https://ciie-portal-preview.pages.dev,https://a89a5c07.ciie-portal-preview.pages.dev,http://localhost:5173,http://localhost:5174"
+APP_URL = "https://ciie-portal-preview.pages.dev"
 
 [env.preview.triggers]
 crons = []
+
+[env.preview.placement]
+mode = "smart"

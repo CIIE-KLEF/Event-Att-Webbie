@@ -58,3 +58,45 @@ Branch: `feature/dashboard-mentor-import`. Production is not deployed from this 
 3. Add `APP_URL` to `[env.preview.vars]` once the preview frontend URL is known. Deploy the frontend to a separate Pages project.
 4. Run the login and dashboard against the preview Worker; record timings.
 5. Then items 5–6 above, each with tests and a commit.
+
+## Session update: preview deployed, import benchmarks, retry safety
+
+Verified on preview (`ciie-portal-api-preview` and `ciie-portal-preview`, `gqoryefldwshollggtyl`). Production is untouched.
+
+**Deployed**
+- Preview Worker: https://ciie-portal-api-preview.ciieklef.workers.dev (version `abac8131`). CORS and `APP_URL` set to the preview frontend. Smart Placement enabled on preview only (`[env.preview.placement] mode = "smart"`), not yet measured.
+- Preview frontend: https://ciie-portal-preview.pages.dev (deployment `d521f98d`). Built with the preview API and preview Supabase URL and publishable key. Checked: bundle references only the preview hosts.
+
+**Preview schema**
+- Hashes of columns, functions, policies and triggers match production.
+- Two migrations added on preview only: `20261231030000_mentor_import_rollback_counts` (rollback reports `deactivated`), `20261231040000_mentor_import_idempotency` (`client_key` with a unique index). Both are in `supabase/migrations/` and must be applied to production before the Worker that uses them is deployed.
+
+**Synthetic data (preview only)**
+- 7 accounts `*.test@example.test` (password in the scratch note, not the repo). Sign-in through `/api/auth/login` returns a token; wrong password returns 400.
+- 3,000 students `syn0001…syn3000@student.example.test`, 1,000 each in Y23, Y24, Y25.
+
+**Measured on preview (wall-clock from this machine, real requests)**
+- Login (admin, student, faculty): 2.0–2.8 s. Before any optimisation.
+- `/api/auth/me` TTFB: 0.80–1.14 s.
+- Dashboard TTFB: 1.44–2.05 s.
+- Import plan (mentor.test, `mode=add`): 100 rows 1.57 s, 500 rows 2.87 s, 1,000 rows 2.88 s, 3,000 rows 2.45 s.
+- Import apply: 100 rows 2.0 s, 500 rows 1.6 s, 1,000 rows 2.7 s, 3,000 rows 2.5 s.
+
+**Verified persistence (independent SQL, not the API response)**
+- 100 / 500 / 1,000 / 3,000 imports: distinct students with an active primary mapping to `mentor.test` equal the rows imported (100, 500, 1,000, 3,000). Zero extra rows.
+- Rollback on each run deactivates every created mapping. The response previously said `restored: 0` (a reporting bug, fixed in migration `…030000`; the database was always correct).
+- Retry safety: applying twice with the same `clientKey` returns the first run ID and writes nothing the second time (one run row, 3,000 active mappings, 3,000 change rows).
+
+**Decisions**
+- Local JWT verification: **not implemented.** Supabase signs tokens with ES256 and publishes a JWKS, so it is technically possible. But verifying locally cannot see a logout or account suspension until the token expires. Your rule was to keep `auth.getUser()` when that equivalence can't be kept. So `requireAuth` still makes two database hops per request.
+- Dashboard SQL aggregation: **not done.** At this data size the dashboard is one parallel read wave plus auth, so the time is spent on hops, not on rows. The aggregation would reduce payload size and CPU as the data grows. I'd schedule it after the import work.
+
+**Known issues**
+- `frontend/index.html` still preconnects to the production API. Harmless for correctness, but the preview page opens a connection to production. Fix before any production deploy.
+- Login is 2.0–2.8 s, above the 1–2 s target. The cause is two GoTrue and profile round trips at roughly 0.6–0.7 s each.
+- No browser E2E, Lighthouse or k6 run yet.
+
+**Next**
+1. Browser test of login, dashboard and an import through the wizard on preview.
+2. Mentor access audit (cross-mentor reads, document downloads, stale cache after reassignment).
+3. Grafana Cloud Free setup and an uptime check on `/api/health`.

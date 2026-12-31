@@ -39,10 +39,19 @@ const BaseBody = z.object({
 const replaceNeedsBatch = (b: { mode: string; replaceBatches: string[] }) => b.mode !== 'replace' || b.replaceBatches.length > 0;
 const PlanBody = BaseBody.refine(replaceNeedsBatch, { message: 'Choose at least one batch to replace.' });
 const ApplyBody = BaseBody.extend({
-  confirm: z.literal(true, { errorMap: () => ({ message: 'Confirm the import first.' }) })
+  confirm: z.literal(true, { errorMap: () => ({ message: 'Confirm the import first.' }) }),
+  // One key per import attempt. A retry after a timeout reuses it and gets the stored result.
+  clientKey: z.string().min(8).max(80).optional()
 }).refine(replaceNeedsBatch, { message: 'Choose at least one batch to replace.' });
 
 const mentorImport = new Hono<{ Bindings: Env }>();
+
+// Stored result of an earlier apply with the same client key, or null.
+async function findRun(supabase: ReturnType<typeof getSupabase>, clientKey: string) {
+  const { data } = await supabase.from('mentor_import_runs').select('id, summary, failed_rows').eq('client_key', clientKey).maybeSingle();
+  if (!data) return null;
+  return { runId: data.id as string, summary: data.summary, applied: null, failedRows: data.failed_rows ?? [] };
+}
 
 async function buildPlan(env: Env, body: z.infer<typeof BaseBody>): Promise<ImportPlan> {
   const [students, faculty, mappings] = await Promise.all([
@@ -93,8 +102,10 @@ mentorImport.post('/plan', zValidator('json', PlanBody), async (c) => {
 mentorImport.post('/apply', zValidator('json', ApplyBody), async (c) => {
   const admin = c.get('authUser');
   const body = c.req.valid('json');
-  const plan = await buildPlan(c.env, body);
   const supabase = getSupabase(c.env);
+  const earlier = body.clientKey ? await findRun(supabase, body.clientKey) : null;
+  if (earlier) return c.json({ ...earlier, replayed: true });
+  const plan = await buildPlan(c.env, body);
 
   const failedRows = plan.rows
     .filter((r) => FAILED_STATUSES.includes(r.status))
@@ -108,10 +119,16 @@ mentorImport.post('/apply', zValidator('json', ApplyBody), async (c) => {
       mode: body.mode,
       replace_batches: body.replaceBatches,
       summary: plan.summary,
-      failed_rows: failedRows
+      failed_rows: failedRows,
+      client_key: body.clientKey ?? null
     })
     .select('id')
     .single();
+  if (runErr?.code === '23505' && body.clientKey) {
+    // Two requests with the same key raced; the loser returns the winner's run.
+    const raced = await findRun(supabase, body.clientKey);
+    if (raced) return c.json({ ...raced, replayed: true });
+  }
   if (runErr || !run) {
     return errorResponse(c, 500, 'DB_ERROR', 'Could not start the import. Nothing was changed.');
   }

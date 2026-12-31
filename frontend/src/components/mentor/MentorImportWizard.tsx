@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { request, ApiRequestError } from '../../lib/api';
@@ -64,7 +64,9 @@ interface PlanResponse {
 interface ApplyResponse {
   runId: string;
   summary: Summary;
-  applied: { created: number; reassigned: number; removed: number; pending: number };
+  // Null when the server returns a stored run for a repeated client key (a retry after a timeout).
+  applied: { created: number; reassigned: number; removed: number; pending: number } | null;
+  replayed?: boolean;
   failedRows: Array<{ row: number; registrationId: string; studentName: string; status: string; message: string }>;
 }
 
@@ -160,16 +162,19 @@ export function MentorImportWizard({ onApplied }: { onApplied: () => void }) {
     onError: (err: unknown) => toast.error(err instanceof ApiRequestError ? err.message : 'Could not check the file.')
   });
 
+  // One key per import attempt: a retry after a timeout sends the same key, so the server cannot apply twice.
+  const clientKeyRef = useRef<string>(crypto.randomUUID());
   const applyMutation = useMutation({
     mutationFn: () =>
       request<ApplyResponse>(`${BASE}/apply`, {
         method: 'POST',
-        body: JSON.stringify({ fileName, mode, replaceBatches, rows, confirm: true })
+        body: JSON.stringify({ fileName, mode, replaceBatches, rows, confirm: true, clientKey: clientKeyRef.current })
       }),
     onSuccess: (res) => {
       setResult(res);
       setStep('done');
-      toast.success(`Import applied: ${res.applied.created} created, ${res.applied.reassigned} reassigned.`);
+      toast.success(res.replayed ? 'This import was already applied.' : `Import applied: ${res.applied?.created ?? 0} created, ${res.applied?.reassigned ?? 0} reassigned.`);
+      clientKeyRef.current = crypto.randomUUID();
       queryClient.invalidateQueries({ queryKey: ['mentor-mappings'] });
       queryClient.invalidateQueries({ queryKey: ['mentor-import-runs'] });
       onApplied();
@@ -611,10 +616,14 @@ export function MentorImportWizard({ onApplied }: { onApplied: () => void }) {
       {view === 'import' && step === 'done' && result && (
         <div className="space-y-3 text-[13px]">
           <p className="font-semibold">Import applied (run {result.runId.slice(0, 8)}).</p>
-          <p>
-            {result.applied.created} created, {result.applied.reassigned} reassigned, {result.applied.removed} ended,{' '}
-            {result.applied.pending} pending registration. {result.summary.failed} rows were skipped.
-          </p>
+          {result.applied ? (
+            <p>
+              {result.applied.created} created, {result.applied.reassigned} reassigned, {result.applied.removed} ended,{' '}
+              {result.applied.pending} pending registration. {result.summary.failed} rows were skipped.
+            </p>
+          ) : (
+            <p>This import had already been applied. The retry changed nothing.</p>
+          )}
           {result.failedRows.length > 0 && (
             <Button size="sm" variant="outline" onClick={() => exportFailed(result.failedRows.map((r) => ({ ...r, batch: null, mentorName: '', warning: undefined })) as PlannedRow[])}>
               Download failed rows (Excel)
