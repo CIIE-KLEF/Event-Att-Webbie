@@ -7,6 +7,7 @@ import {
   type StudentRef
 } from '@cii/shared';
 import { getSupabase } from './db';
+import { fetchAllRows } from './paging';
 import { sendEmail } from './notification';
 import type { Env } from '../config';
 
@@ -41,20 +42,19 @@ export interface ActiveMapping {
   assigned_by: string | null;
 }
 
-const PROFILE_LIMIT = 5000;
-const REQUEST_LIMIT = 5000;
-
 /** Every eligible (Y23/Y24/Y25) student profile in the portal. */
 export async function loadEligibleStudents(env: Env): Promise<EligibleStudent[]> {
-  const supabase = getSupabase(env);
-  const { data } = await supabase
-    .from('profiles')
-    .select('id, role, name, email, dept, student_id, year, team_name, status')
-    .eq('role', 'student')
-    .order('name', { ascending: true })
-    .limit(PROFILE_LIMIT);
+  const rows = await fetchAllRows<Record<string, unknown>>((from, to) =>
+    getSupabase(env)
+      .from('profiles')
+      .select('id, role, name, email, dept, student_id, year, team_name, status')
+      .eq('role', 'student')
+      .order('name', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
   const out: EligibleStudent[] = [];
-  for (const row of data || []) {
+  for (const row of rows) {
     const batch = resolveEligibleBatch(row.year as string | null, row.student_id as string | null);
     if (!batch) continue;
     out.push({
@@ -74,43 +74,51 @@ export async function loadEligibleStudents(env: Env): Promise<EligibleStudent[]>
 
 /** Active faculty accounts that can be selected as mentors. */
 export async function loadMentorFaculty(env: Env): Promise<MentorLite[]> {
-  const supabase = getSupabase(env);
-  const { data } = await supabase
-    .from('profiles')
-    .select('id, name, display_name, email, emp_id, dept, designation, status')
-    .eq('role', 'faculty')
-    .eq('status', 'active')
-    .order('name', { ascending: true })
-    .limit(PROFILE_LIMIT);
-  return (data || []) as MentorLite[];
+  return fetchAllRows<MentorLite>((from, to) =>
+    getSupabase(env)
+      .from('profiles')
+      .select('id, name, display_name, email, emp_id, dept, designation, status')
+      .eq('role', 'faculty')
+      .eq('status', 'active')
+      .order('name', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 }
 
 /** Active primary mentor per student: student_id -> mentor. */
 export async function loadActiveMappings(env: Env): Promise<ActiveMapping[]> {
-  const supabase = getSupabase(env);
-  const { data } = await supabase
-    .from('mentor_mappings')
-    .select('id, student_id, mentor_id, assigned_at, assigned_by')
-    .eq('active', true)
-    .eq('is_primary', true)
-    .limit(PROFILE_LIMIT);
-  return (data || []) as ActiveMapping[];
+  return fetchAllRows<ActiveMapping>((from, to) =>
+    getSupabase(env)
+      .from('mentor_mappings')
+      .select('id, student_id, mentor_id, assigned_at, assigned_by')
+      .eq('active', true)
+      .eq('is_primary', true)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 }
 
 export async function loadProfileNames(env: Env, ids: string[]): Promise<Map<string, { name: string; email: string | null; display_name: string | null }>> {
   const supabase = getSupabase(env);
   const map = new Map<string, { name: string; email: string | null; display_name: string | null }>();
   const unique = [...new Set(ids.filter(Boolean))];
-  for (let i = 0; i < unique.length; i += 100) {
-    const chunk = unique.slice(i, i + 100);
-    const { data } = await supabase.from('profiles').select('id, name, display_name, email').in('id', chunk);
-    for (const p of data || []) {
-      map.set(p.id as string, {
-        name: (p.name as string) || '',
-        display_name: (p.display_name as string | null) || null,
-        email: (p.email as string | null) || null
-      });
-    }
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += 100) chunks.push(unique.slice(i, i + 100));
+  // Chunks are independent, so they run in parallel rather than one hop after another.
+  const results = await Promise.all(
+    chunks.map(async (chunk) => {
+      const { data, error } = await supabase.from('profiles').select('id, name, display_name, email').in('id', chunk);
+      if (error) throw new Error('Participation read failed: ' + error.message);
+      return data || [];
+    })
+  );
+  for (const p of results.flat()) {
+    map.set(p.id as string, {
+      name: (p.name as string) || '',
+      display_name: (p.display_name as string | null) || null,
+      email: (p.email as string | null) || null
+    });
   }
   return map;
 }
@@ -122,31 +130,22 @@ export interface ParticipationDataset {
   mentors: MentorLite[];
 }
 
+const REQUEST_COLUMNS =
+  'id, student_id, event_name, event_category, start_date, end_date, venue, purpose, team_name, status, created_at, updated_at, completed_at, deleted_at';
+
 async function fetchEventRequestsForStudents(env: Env, studentIds?: string[]): Promise<RawRequestRef[]> {
-  const supabase = getSupabase(env);
   if (studentIds && studentIds.length === 0) return [];
-  const all: RawRequestRef[] = [];
-  if (!studentIds) {
-    const { data } = await supabase
-      .from('event_requests')
-      .select('id, student_id, event_name, event_category, start_date, end_date, venue, purpose, team_name, status, created_at, updated_at, completed_at, deleted_at')
-      .is('deleted_at', null)
-      .order('start_date', { ascending: false })
-      .limit(REQUEST_LIMIT);
-    return (data || []) as RawRequestRef[];
-  }
-  for (let i = 0; i < studentIds.length; i += 100) {
-    const chunk = studentIds.slice(i, i + 100);
-    const { data } = await supabase
-      .from('event_requests')
-      .select('id, student_id, event_name, event_category, start_date, end_date, venue, purpose, team_name, status, created_at, updated_at, completed_at, deleted_at')
-      .is('deleted_at', null)
-      .in('student_id', chunk)
-      .order('start_date', { ascending: false })
-      .limit(REQUEST_LIMIT);
-    all.push(...((data || []) as RawRequestRef[]));
-  }
-  return all;
+  const supabase = getSupabase(env);
+  const pageOf = (ids?: string[]) => (from: number, to: number) => {
+    let q = supabase.from('event_requests').select(REQUEST_COLUMNS).is('deleted_at', null);
+    if (ids) q = q.in('student_id', ids);
+    return q.order('start_date', { ascending: false }).order('id', { ascending: true }).range(from, to);
+  };
+  if (!studentIds) return fetchAllRows<RawRequestRef>(pageOf());
+  const chunks: string[][] = [];
+  for (let i = 0; i < studentIds.length; i += 100) chunks.push(studentIds.slice(i, i + 100));
+  const parts = await Promise.all(chunks.map((chunk) => fetchAllRows<RawRequestRef>(pageOf(chunk))));
+  return parts.flat();
 }
 
 /** Full participation data for the primary administrator (all eligible students). */
