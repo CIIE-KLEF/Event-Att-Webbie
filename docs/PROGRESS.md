@@ -122,3 +122,26 @@ Verified on preview (`ciie-portal-api-preview` and `ciie-portal-preview`, `gqory
 - Login target 1–2 s: 2.9 s measured in the browser. Not met.
 - Dashboard aggregation SQL and the k6 load test: not done.
 - Preview `index.html` still preconnects to the production API host.
+
+## Session update 3: mentor isolation (preview)
+
+**Preview state changed for this test (preview only, not production)**
+- `mentor.test@example.test` enrolled in TOTP MFA (secret held only in a test process, not stored).
+- Granted `mentor.dashboard.view` to `mentor.test` (granted_by `admin.test`). No faculty account had any permission on preview before this; the mentor route is refused without it, which is the intended default.
+
+**Measured (live preview Worker, MFA session)**
+
+| Check | Expected | Got |
+|---|---|---|
+| Mentor dashboard, no `X-MFA-Token` | 401 | 401 `MFA_REQUIRED` |
+| Mentor dashboard, with MFA | 200 | 200 |
+| Student mapped to this mentor (`syn0001`) | 200 | 200 |
+| Student not mapped (`student1`) | 403 | 403 |
+| Student not mapped (`student2`) | 403 | 403 |
+| Admin mentor mappings list | 403 | 403 |
+| Overall analytics dashboard | 403 | 403 |
+
+**Not measured**
+- Revocation timing: that a revoked `mentor.dashboard.view` takes effect on the next request. The permission is read per request in `worker/src/services/permissions.ts`; this was read from code, not tested live.
+- Document download authorisation by mentors.
+- Cross-mentor reads beyond these two students (only one mentor account is enrolled).
